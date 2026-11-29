@@ -411,7 +411,7 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			icon.alpha = 0.6;
 			icon.scrollFactor.set();
 			icon.scale.set(0.3, 0.3);
-			icon.updateHitbox();
+			realignIconOffset(icon);
 			icon.ID = i+1;
 			add(icon);
 			icons.push(icon);
@@ -1326,7 +1326,15 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			}
 		}
 
-		var useTouchForChart = controls.mobileC;
+		// 网格输入判定触摸与鼠标共存：桌面端不能只看 controls.mobileC
+		// （它只表示移动控件不透明度 > 0，桌面存档/导入手机存档时可能非 0，
+		// 会把鼠标点击全吞进空的触摸列表），按本帧有无真实触摸选分支。
+		var useTouchForChart:Bool;
+		#if mobile
+		useTouchForChart = controls.mobileC;
+		#else
+		useTouchForChart = hasActiveTouch();
+		#end
 		#if (mobile && FLX_MOUSE)
 		useTouchForChart = useTouchForChart && mobile.input.VirtualMouse.getActive() == null;
 		if (usedTouchForChart != useTouchForChart)
@@ -1833,6 +1841,17 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 	function beginNotePress(note:MetaNote, screenX:Int, screenY:Int, touchId:Null<Int>):Void
 	{
 		pendingNotePress = {note: note, screenX: screenX, screenY: screenY, gridY: dummyArrow.y, touchId: touchId, dragged: false};
+	}
+
+	// 本帧是否有真实触摸活动。桌面端 Win 平板/ARM64 有触摸屏，但纯鼠标机器
+	// FlxG.touches.list 恒空；justReleased 也要算，否则拖着 note 松手那一帧
+	// 会落到鼠标分支，stopMovingNotes() 不触发。
+	function hasActiveTouch():Bool
+	{
+		for (touch in FlxG.touches.list)
+			if (touch.pressed || touch.justReleased) return true;
+
+		return false;
 	}
 
 	function touchHitsControls(touch:flixel.input.touch.FlxTouch):Bool
@@ -2747,6 +2766,12 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			icon.changeIcon(iconName);
 		}
 
+		// changeIcon 换帧后宽度可能和建图标时不同（mod 图标帧宽五花八门），重新对准列中心
+		recenterGridIcons();
+		// changeIcon（含 gf 换图）内部 updateHitbox 会抹掉缩放锚定补偿，全部补回
+		for (icon in icons)
+			if (icon != null) realignIconOffset(icon);
+
 		if(icons.length > 1)
 		{
 			var iconP1:HealthIcon = icons[0];
@@ -2767,6 +2792,31 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		}
 		_lastGfSection = isGfSection;
 		_lastSec = curSec;
+	}
+
+	function recenterGridIcons():Void
+	{
+		if (gridBg == null || icons.length == 0) return;
+		var startX:Float = gridBg.x + (SHOW_EVENT_COLUMN ? GRID_SIZE : 0);
+		for (i in 0...icons.length)
+		{
+			var icon:HealthIcon = icons[i];
+			if (icon == null) continue;
+			icon.x = startX + GRID_SIZE * (i * GRID_COLUMNS_PER_PLAYER + GRID_COLUMNS_PER_PLAYER / 2) - icon.width / 2;
+		}
+	}
+
+	/**
+	 * 恢复本项目 flixel 的缩放左上角锚定补偿 offset。
+	 * HealthIcon.updateHitbox 会把 offset 覆盖成 iconOffsets（本项目恒 0），抹掉
+	 * FlxSprite.updateHitbox 写入的 -0.5*(width-frameWidth) 补偿——0.3 倍图标会被绘制
+	 * 中心推向右下 0.5*(frameWidth-width)。补回后 icon 的 x/y 即绘制左上角，
+	 * recenterGridIcons 按 width 居中的数学才成立。
+	 */
+	function realignIconOffset(icon:HealthIcon):Void
+	{
+		icon.updateHitbox();
+		icon.offset.set(-0.5 * (icon.width - icon.frameWidth), -0.5 * (icon.height - icon.frameHeight));
 	}
 
 	var playbackSlider:PsychUISlider;
