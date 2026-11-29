@@ -62,33 +62,43 @@ class PsychUISlider extends FlxSpriteGroup
 	public var movingHandle:Bool = false;
 	public var forceNextUpdate:Bool = false;
 	public var broadcastSliderEvent:Bool = true;
+	final pointerPosition = new FlxPoint();
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-		if (FlxG.mouse.justMoved || FlxG.mouse.justPressed || forceNextUpdate)
-		{
-			forceNextUpdate = false;
-			if (FlxG.mouse.justPressed && (FlxG.mouse.overlaps(bar, camera) || FlxG.mouse.overlaps(handle, camera)))
-				movingHandle = true;
-
-			if (movingHandle)
-			{
-				var point:FlxPoint = getScreenPosition(null, camera);
-				var lastValue:Float = FlxMath.roundDecimal(value, decimals);
-				value = Math.max(min, Math.min(max, FlxMath.remapToRange(FlxG.mouse.getPositionInCameraView(camera).x, bar.x, bar.x + bar.width, min, max)));
-				if (this.onChange != null && lastValue != value)
-				{
-					this.onChange(FlxMath.roundDecimal(value, decimals));
-					if (broadcastSliderEvent)
-						PsychUIEventHandler.event(CHANGE_EVENT, this);
-				}
-			}
-		}
-
-		if (FlxG.mouse.released)
+		final mouse = FlxG.mouse;
+		final view = camera ?? FlxG.camera;
+		final force = forceNextUpdate;
+		forceNextUpdate = false;
+		if (mouse.justPressed)
+			movingHandle = mouse.overlaps(bar, view) || mouse.overlaps(handle, view);
+		if (movingHandle && (mouse.pressed || mouse.justReleased) && (mouse.justMoved || mouse.justPressed || mouse.justReleased || force))
+			updateDraggedValue(view);
+		if (!mouse.pressed)
 			movingHandle = false;
+	}
+
+	function updateDraggedValue(view:FlxCamera):Void
+	{
+		if (bar.width <= 0)
+			return;
+		FlxG.mouse.getViewPosition(view, pointerPosition);
+		final worldX = pointerPosition.x + view.scroll.x * bar.scrollFactor.x;
+		final progress = FlxMath.bound((worldX - bar.x) / bar.width, 0, 1);
+		final nextValue = min + (max - min) * progress;
+		if (value == nextValue)
+			return;
+		final lastRounded = FlxMath.roundDecimal(value, decimals);
+		value = nextValue;
+		final rounded = FlxMath.roundDecimal(value, decimals);
+		if (onChange != null && rounded != lastRounded)
+		{
+			onChange(rounded);
+			if (broadcastSliderEvent)
+				PsychUIEventHandler.event(CHANGE_EVENT, this);
+		}
 	}
 
 	function _updatePositions()
@@ -108,7 +118,13 @@ class PsychUISlider extends FlxSpriteGroup
 	}
 
 	function _updateHandleX()
-		handle.x = bar.x - handle.width / 2 + FlxMath.remapToRange(FlxMath.roundDecimal(value, decimals), min, max, 0, bar.width);
+	{
+		final rounded = FlxMath.bound(FlxMath.roundDecimal(value, decimals), min, max);
+		final offset = min == max ? 0 : FlxMath.remapToRange(rounded, min, max, 0, bar.width);
+		final nextX = bar.x - handle.width / 2 + offset;
+		if (handle.x != nextX)
+			handle.x = nextX;
+	}
 
 	function set_decimals(v:Int)
 	{
@@ -145,7 +161,9 @@ class PsychUISlider extends FlxSpriteGroup
 	function set_value(v:Float)
 	{
 		value = Math.max(min, Math.min(max, v));
-		valueText.text = Std.string(FlxMath.roundDecimal(v, decimals));
+		final label = Std.string(FlxMath.roundDecimal(value, decimals));
+		if (valueText.text != label)
+			valueText.text = label;
 		_updateHandleX();
 		return value;
 	}

@@ -67,8 +67,9 @@ class PsychUIBox extends FlxSpriteGroup
 		forceCheckNext = true;
 	}
 
-	var _draggingPos:FlxPoint;
-	var _draggingPoint:FlxPoint;
+	final dragOrigin = new FlxPoint();
+	final pressOrigin = new FlxPoint();
+	final pointerPosition = new FlxPoint();
 	var _pressedBox:Bool = false;
 	var _draggingBox:Bool = false;
 	var _lastTab:PsychUITab;
@@ -82,28 +83,24 @@ class PsychUIBox extends FlxSpriteGroup
 		super.update(elapsed);
 
 		_lastClick += elapsed;
-		if (!FlxG.mouse.released && _draggingBox && canMove)
+		final mouse = FlxG.mouse;
+		if (_pressedBox && canMove && (mouse.pressed || mouse.justReleased))
+			updateDrag();
+		final dragged = _draggingBox;
+		if (!mouse.pressed)
 		{
-			var newPoint:FlxPoint = FlxG.mouse.getPositionInCameraView(camera);
-			setPosition(_draggingPos.x - (_draggingPoint.x - newPoint.x), _draggingPos.y - (_draggingPoint.y - newPoint.y));
-		}
-		else
-		{
-			_draggingPos = null;
-			_draggingPoint = null;
 			_draggingBox = false;
-			if (FlxG.mouse.released)
-			{
-				if (_pressedBox)
-					forceCheckNext = true;
-				_pressedBox = false;
-			}
+			if (_pressedBox)
+				forceCheckNext = true;
+			_pressedBox = false;
 		}
 
 		for (tab in tabs)
 		{
-			tab.scrollFactor.set(scrollFactor.x, scrollFactor.y);
-			tab.text.scrollFactor.set(scrollFactor.x, scrollFactor.y);
+			if (tab.scrollFactor.x != scrollFactor.x || tab.scrollFactor.y != scrollFactor.y)
+				tab.scrollFactor.set(scrollFactor.x, scrollFactor.y);
+			if (tab.text.scrollFactor.x != scrollFactor.x || tab.text.scrollFactor.y != scrollFactor.y)
+				tab.text.scrollFactor.set(scrollFactor.x, scrollFactor.y);
 		}
 
 		if (forceCheckNext || FlxG.mouse.justMoved || FlxG.mouse.justPressed || FlxG.mouse.justReleased)
@@ -117,21 +114,7 @@ class PsychUIBox extends FlxSpriteGroup
 					tab.alpha = hoverStyle.bgAlpha;
 					tab.text.color = hoverStyle.textColor;
 
-					if (FlxG.mouse.justPressed)
-						_pressedBox = true;
-
-					if (!_draggingBox
-						&& canMove
-						&& _pressedBox
-						&& FlxG.mouse.pressed
-						&& (Math.abs(FlxG.mouse.deltaScreenX) > 1 || Math.abs(FlxG.mouse.deltaScreenY) > 1))
-					{
-						_draggingPos = FlxPoint.weak(x, y);
-						_draggingPoint = FlxG.mouse.getPositionInCameraView(camera);
-						_draggingBox = true;
-					}
-
-					if (FlxG.mouse.justReleased && canMinimize && _lastClick < 0.15 && selectedTab == tab && _lastTab == selectedTab)
+					if (FlxG.mouse.justReleased && !dragged && canMinimize && _lastClick < 0.15 && selectedTab == tab && _lastTab == selectedTab)
 					{
 						isMinimized = !isMinimized;
 						_lastClick = 0;
@@ -140,6 +123,9 @@ class PsychUIBox extends FlxSpriteGroup
 
 					if (FlxG.mouse.justPressed)
 					{
+						_pressedBox = true;
+						dragOrigin.set(x, y);
+						mouse.getViewPosition(camera, pressOrigin);
 						if (selectedTab != tab)
 							isMinimized = false;
 						_lastTab = selectedTab;
@@ -161,6 +147,19 @@ class PsychUIBox extends FlxSpriteGroup
 
 		if (selectedTab != null && !isMinimized)
 			selectedTab.updateMenu(this, elapsed);
+	}
+
+	function updateDrag():Void
+	{
+		FlxG.mouse.getViewPosition(camera, pointerPosition);
+		final deltaX = pointerPosition.x - pressOrigin.x;
+		final deltaY = pointerPosition.y - pressOrigin.y;
+		if (!_draggingBox && deltaX * deltaX + deltaY * deltaY >= 4)
+			_draggingBox = true;
+		final nextX = dragOrigin.x + deltaX;
+		final nextY = dragOrigin.y + deltaY;
+		if (_draggingBox && (x != nextX || y != nextY))
+			setPosition(nextX, nextY);
 	}
 
 	override function set_cameras(v:Array<FlxCamera>)

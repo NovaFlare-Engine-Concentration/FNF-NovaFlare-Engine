@@ -59,6 +59,8 @@ class VirtualMouse extends FlxMouse
     {
         if (virtualActive == value) return;
         cancelPendingButtons();
+        wheel = 0;
+        _wheelUsed = false;
         virtualActive = value;
         if (value)
         {
@@ -67,8 +69,13 @@ class VirtualMouse extends FlxMouse
             previousFrameViewX = viewX;
             previousFrameViewY = viewY;
             detachPhysical();
+            _stage.addEventListener(MouseEvent.MOUSE_WHEEL, onVirtualWheel);
         }
-        else attachPhysical();
+        else
+        {
+            _stage.removeEventListener(MouseEvent.MOUSE_WHEEL, onVirtualWheel);
+            attachPhysical();
+        }
     }
 
     function detachPhysical():Void
@@ -108,10 +115,10 @@ class VirtualMouse extends FlxMouse
         reset();
     }
 
-    public function scroll(delta:Int):Void
+    function onVirtualWheel(event:MouseEvent):Void
     {
-        if (!virtualActive || delta == 0 || !enabled) return;
-        wheel = (_wheelUsed ? wheel : 0) + delta;
+        if (!virtualActive || event.delta == 0 || !enabled || event.isDefaultPrevented()) return;
+        wheel = (_wheelUsed ? wheel : 0) + event.delta;
         _wheelUsed = true;
     }
 

@@ -711,6 +711,8 @@ class ModsMenuState extends MusicBeatState
 		var max = modsList.all.length - 1;
 		if (max < 0)
 			return;
+		if (isMouseWheel && !holdingMod && (add < 0 && curSelectedMod == 0 || add > 0 && curSelectedMod == max))
+			return;
 
 		if (hoveringOnMods)
 		{
@@ -874,7 +876,6 @@ class ModsMenuState extends MusicBeatState
 
 		curSelectedMod = position;
 		updateModDisplayData();
-		updateItemPositions();
 
 		if (!hoveringOnMods)
 		{

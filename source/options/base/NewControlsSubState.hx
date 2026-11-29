@@ -127,9 +127,10 @@ class NewControlsSubState extends MusicBeatSubstate
     private var background:FlxSprite;
 
 	public var buttonMouseMove:MouseMove;
-
+	final scrollPointer = new MouseEvent();
     private static var position:Float = 100 - 30;
-	private static var lerpPosition:Float = 100 - 30;
+	static inline final ScrollTop:Float = -70;
+	var contentBottom:Float = 0;
 
     public static var optionText:FlxText;
 	public static var optionTextStrStatic:String = "";
@@ -224,7 +225,10 @@ class NewControlsSubState extends MusicBeatSubstate
 			}
         }
 
-		songsRectPosUpdate(true);
+		final lastRowIndex = optionsButtonArray.length - 1;
+		final lastRow = optionsButtonArray[lastRowIndex];
+		contentBottom = lastRow.text.y - lastRow.y + lastRow.text.height + lastRowIndex;
+		updateRowPositions();
 
 		var intmove:Int = 500;
 
@@ -243,11 +247,11 @@ class NewControlsSubState extends MusicBeatSubstate
 		}});
 
 		buttonMouseMove = new MouseMove(NewControlsSubState, 'position',
-					[FlxG.height + 20 - 71 * optionsButtonArray.length, -70],
+					[scrollBottom(), ScrollTop],
 					[
-						[0, FlxG.width],
-						[0, FlxG.height]
-					]);
+						[camControls.x, camControls.x + camControls.width],
+						[camControls.y, camControls.y + camControls.height]
+					], updateRowPositions);
 		buttonMouseMove.tweenTime = 0.4;
 		add(buttonMouseMove);
     }
@@ -260,17 +264,11 @@ class NewControlsSubState extends MusicBeatSubstate
 
     override function update(elapsed:Float):Void
     {
+		scrollPointer.update(elapsed);
+		buttonMouseMove.inputAllow = allowFade && !updateNoteModeBool;
+		buttonMouseMove.mouseLimit[1][0] = camControls.y;
+		buttonMouseMove.mouseLimit[1][1] = camControls.y + camControls.height;
 		if (!updateNoteModeBool) {
-			/*if (position > -70)
-				position = FlxMath.lerp(-70, position, Math.exp(-elapsed * 15));
-			if (position < FlxG.height + 20 - 71 * optionsButtonArray.length)
-				position = FlxMath.lerp(FlxG.height + 20 - 71 * optionsButtonArray.length, position, Math.exp(-elapsed * 15));
-
-			if (Math.abs(lerpPosition - position) < 1)
-				lerpPosition = position;
-			else
-				lerpPosition = FlxMath.lerp(position, lerpPosition, Math.exp(-elapsed * 15));*/
-
 			if (allowFade) {
 				if (controls.BACK)
 				{
@@ -284,7 +282,6 @@ class NewControlsSubState extends MusicBeatSubstate
 				}
 			}
 
-			songsRectPosUpdate(true, elapsed);
 		}
 		else {
 			if (updateNoteModeBool)
@@ -298,14 +295,9 @@ class NewControlsSubState extends MusicBeatSubstate
 				}
 			}
 
-			songsRectPosUpdate(true, elapsed);
 		}
 
 		if (!updateNoteModeBool) {
-			position += FlxG.mouse.wheel * 70;
-			position += moveData;
-			lerpPosition = position;
-
 			// 键盘操控
 
 			if (!buttonAltBool) {
@@ -346,55 +338,40 @@ class NewControlsSubState extends MusicBeatSubstate
 				}
 			}
 
-			for (i in 0...optionsButtonArray.length)
-			{
-				if (FlxG.mouse.overlaps(optionsButtonArray[i]))
-				{
-					position += avgSpeed * 1.5 * (0.0166 / elapsed) * Math.pow(1.1, Math.abs(avgSpeed * 0.8));
-				}
-
-				if (optionsButtonArray[i].optionUpdateBool)
-				{
-					var background = optionsButtonArray[i].background;
-
-					if (allowFade && CoolUtil.mouseOverlaps(optionsButtonArray[i], camControls) && curSelected != i) {
-						curSelected = i;
-
-						//trace("curSelected:" + curSelected);
-					}
-
-					if (curSelected == i)
-					{
-						if (background.alpha != 1)
-							background.alpha = 1;
-					}
-					else {
-						if (background.alpha != 0.8)
-							background.alpha = 0.8;
-					}
-				}
-
-				if (allowFade && CoolUtil.mouseOverlaps(optionsButtonArray[i], camControls) && optionsButtonArray[i].optionUpdateBool)
-				{
-					optionsButtonArray[i].updateOptionText();
-
-					//trace("overlaps:" + i);
-
-					if (FlxG.mouse.justPressed) {
-						if (buttonNpos == 0 && !optionsButtonArray[buttonNpos].scaleBool || buttonNpos != 0 && !optionsButtonArray[buttonNpos-1].scaleBool || buttonNpos != 0 && i != buttonNpos-1)
-						{
-							selectNote();
-						}
-					}
-				}
-				else {
-					
-				}
-			}
+			updateRowSelection();
 		}
 
         super.update(elapsed);
     }
+
+	function updateRowSelection():Void
+	{
+		final mouse = FlxG.mouse;
+		if (allowFade && (mouse.justMoved || scrollPointer.justReleased)
+			&& mouse.x >= camControls.x && mouse.x < camControls.x + camControls.width
+			&& mouse.y >= camControls.y && mouse.y < camControls.y + camControls.height)
+		{
+			for (index => row in optionsButtonArray)
+			{
+				if (!row.optionUpdateBool || !CoolUtil.mouseOverlaps(row, camControls))
+					continue;
+				curSelected = index;
+				row.updateOptionText();
+				if (scrollPointer.justReleased && (buttonNpos != index + 1 || !row.scaleBool))
+					selectNote();
+				break;
+			}
+		}
+
+		for (index => row in optionsButtonArray)
+		{
+			if (!row.optionUpdateBool)
+				continue;
+			final alpha = index == curSelected ? 1.0 : 0.8;
+			if (row.background.alpha != alpha)
+				row.background.alpha = alpha;
+		}
+	}
 
 	function updateBind(elapsed:Float) // 按下更改按键按钮后界面update  # 手机和手柄端兼容基本没写。 -- chh
 	{
@@ -475,7 +452,7 @@ class NewControlsSubState extends MusicBeatSubstate
 
 		var intvalue:Float = 65;
 
-		buttonMouseMove.tweenData = -intvalue * curSelected;
+		buttonMouseMove.tweenData = FlxMath.bound(-intvalue * curSelected, scrollBottom(), ScrollTop);
 	}
 
 	public var acceptBool:Bool = false;
@@ -678,50 +655,29 @@ class NewControlsSubState extends MusicBeatSubstate
 		return keyArray;
 	}
 
-	// 下面是移动面板的更新函数 -- chh
-
-	var saveMouseY:Int = 0;
-	var moveData:Int = 0;
-	var avgSpeed:Float = 0;
-
-	function mouseMove()
-	{
-		if (FlxG.mouse.justPressed)
-		{
-			saveMouseY = FlxG.mouse.y;
-			avgSpeed = 0;
-		}
-		moveData = FlxG.mouse.y - saveMouseY;
-		saveMouseY = FlxG.mouse.y;
-		avgSpeed = avgSpeed * 0.8 + moveData * 0.2;
-	}
-
-	var pos:Float;
-
 	public var buttonYpos:Float = 0;
 	public var buttonNpos:Int = 0;
-	
-	var odButtonNpos:Int = 0;
-	var odButtonBool:Bool = false;
 
-    function songsRectPosUpdate(forceUpdate:Bool = false, elapsed:Float = 0)
-    {
-        if (!forceUpdate && lerpPosition == position)
-            return; // 优化
+	var layoutPosition:Float = Math.NaN;
+	var layoutButtonOffset:Float = Math.NaN;
+	var layoutButtonIndex:Int = -1;
 
-		//trace(buttonYpos, buttonNpos);
+	function scrollBottom():Float
+	{
+		return Math.min(ScrollTop, camControls.height - contentBottom - buttonYpos - 20);
+	}
 
-		pos = 1;
+	function updateRowPositions():Void
+	{
+		if (position == layoutPosition && buttonYpos == layoutButtonOffset && buttonNpos == layoutButtonIndex)
+			return;
+		layoutPosition = position;
+		layoutButtonOffset = buttonYpos;
+		layoutButtonIndex = buttonNpos;
 
-        for (i in 0...optionsButtonArray.length)
-        {
-			if (i >= buttonNpos)
-			{
-				optionsButtonArray[i].y = lerpPosition + i * pos + buttonYpos;
-			}
-			else {
-				optionsButtonArray[i].y = lerpPosition + i * pos;
-			}
-        }
+		if (buttonMouseMove != null)
+			buttonMouseMove.moveLimit[0] = scrollBottom();
+		for (index => row in optionsButtonArray)
+			row.y = position + index + (index >= buttonNpos ? buttonYpos : 0);
     }
 }

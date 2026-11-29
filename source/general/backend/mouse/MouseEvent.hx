@@ -15,43 +15,39 @@ class MouseEvent extends FlxBasic
 
     public var targetCamera:FlxCamera = null;
 
+    public static inline final DRAG_THRESHOLD = 10.0;
+
+    var screenPosition = new FlxPoint();
+    var spritePosition = new FlxPoint();
+    var pressX:Float = 0;
+    var pressY:Float = 0;
+    var trackingPress = false;
+    var dragged = false;
+
     public function new() {
-        super(); //对的什么都没有
+        super();
     }
 
-    var worldPos:FlxPoint = null;
-    var tmpWorldPos:FlxPoint = null;
-    var calcPosX:Float = 0;
-    var calcPosY:Float = 0;
-    var lastMouseY:Float = 0;
-    var lastMouseX:Float = 0;
     override function update(elapsed:Float) {
-
         var mouse = FlxG.mouse;
-
-        if (worldPos == null) worldPos = new FlxPoint();
-        if (targetCamera != null) mouse.getWorldPosition(targetCamera, worldPos);
-        else worldPos.set(mouse.x, mouse.y);
-
-        if (mouse.justPressed) { 
-            justPressed = true; 
-            lastMouseY = mouse.y;
-            lastMouseX = mouse.x;
-            calcPosX = 0;
-            calcPosY = 0;
+        justPressed = mouse.justPressed;
+        pressed = mouse.pressed;
+        justReleased = false;
+        if (justPressed) {
+            trackingPress = true;
+            dragged = false;
+            pressX = mouse.x;
+            pressY = mouse.y;
         }
-        else justPressed = false;
-
-        if (mouse.pressed) {
-            pressed = true;
-            calcPosX += Math.abs(mouse.x - lastMouseX);
-            calcPosY += Math.abs(mouse.y - lastMouseY);
+        if (trackingPress) {
+            if (!dragged) {
+                final deltaX = mouse.x - pressX;
+                final deltaY = mouse.y - pressY;
+                dragged = mouse.wheel != 0 || deltaX * deltaX + deltaY * deltaY >= DRAG_THRESHOLD * DRAG_THRESHOLD;
+            }
+            justReleased = mouse.justReleased && !dragged;
+            trackingPress = pressed;
         }
-        else pressed = false;
-
-        if (mouse.justReleased && calcPosX < FlxG.width * 0.1 && calcPosY < FlxG.height * 0.1) justReleased = true;
-        else justReleased = false;
-    
         super.update(elapsed);
     }
 
@@ -77,11 +73,10 @@ class MouseEvent extends FlxBasic
         if (tar == null) return false;
 
         camera = camera ?? targetCamera;
-        if (tmpWorldPos == null) tmpWorldPos = new FlxPoint();
-        FlxG.mouse.getScreenPosition(camera, tmpWorldPos);
+        FlxG.mouse.getScreenPosition(camera, screenPosition);
 
         if (Std.isOfType(tar, FlxSprite)) {
-            return spritePixelOverlap(cast tar, tmpWorldPos, camera);
+            return spritePixelOverlap(cast tar, screenPosition, camera);
         }
 
         return CoolUtil.mouseOverlaps(tar, camera);
@@ -98,7 +93,7 @@ class MouseEvent extends FlxBasic
         if (framePixels == null) framePixels = sprite.pixels;
         if (framePixels == null) return true;
 
-        var spriteScreenPos = sprite.getScreenPosition(FlxPoint.weak(), camera);
+        var spriteScreenPos = sprite.getScreenPosition(spritePosition, camera);
         var scaleX = sprite.scale.x;
         var scaleY = sprite.scale.y;
         if (scaleX == 0 || scaleY == 0) return false;

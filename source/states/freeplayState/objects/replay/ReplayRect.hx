@@ -2,6 +2,7 @@ package states.freeplayState.objects.replay;
 
 import haxe.Json;
 import haxe.ds.ArraySort;
+import general.backend.mouse.MouseEvent;
 import sys.FileSystem;
 import sys.io.File;
 import server.util.EncryptUtil;
@@ -57,6 +58,7 @@ class ReplayRect extends FlxSpriteGroup
 	var dateText:FlxText;
 	var entryWidth:Float;
 	var entryHeight:Float;
+	var pressedArea:Int = 0;
 
 	public var realY:Float = 0;
 	public var targetY:Float = 0;
@@ -134,13 +136,11 @@ class ReplayRect extends FlxSpriteGroup
 		y = realY;
 	}
 
-	public function updateHover(mouseX:Float, mouseY:Float):Bool
+	public function updateHover(mouseX:Float, mouseY:Float, input:MouseEvent, inViewport:Bool):Bool
 	{
-		var hovering:Bool = (mouseX >= x && mouseX <= x + entryWidth
+		var hovering = visible && inViewport && (mouseX >= x && mouseX <= x + entryWidth
 			&& mouseY >= y && mouseY <= y + entryHeight);
-
-		// Left ~50px zone = settings/data view, right side = replay
-		var inSettingsZone:Bool = hovering && (mouseX >= x && mouseX <= x + 50);
+		final area = !hovering ? 0 : (mouseX <= x + 50 ? 1 : 2);
 
 		if (hovering && !isHovered)
 		{
@@ -153,20 +153,17 @@ class ReplayRect extends FlxSpriteGroup
 			bg.color = 0x12FFFFFF;
 		}
 
-		if (hovering && FlxG.mouse.justPressed)
-		{
-			if (inSettingsZone && onClickSettings != null)
-			{
-				onClickSettings();
-				return true;
-			}
-			if (!inSettingsZone && onClick != null)
-			{
-				onClick();
-				return true;
-			}
-		}
-		return false;
+		if (input.justPressed) pressedArea = area;
+		if (!FlxG.mouse.justReleased) return false;
+
+		final selectedArea = pressedArea;
+		pressedArea = 0;
+		if (!input.justReleased || selectedArea == 0 || selectedArea != area) return false;
+
+		final action = area == 1 ? onClickSettings : onClick;
+		if (action == null) return false;
+		action();
+		return true;
 	}
 
 	function getGradeStr():String

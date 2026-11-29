@@ -170,11 +170,16 @@ class Alphabet extends FlxSpriteGroup
 	{
 		if (isMenuItem)
 		{
-			var lerpVal:Float = Math.exp(-elapsed * 9.6);
-			if (changeX)
-				x = FlxMath.lerp((targetY * distancePerItem.x) + startPosition.x, x, lerpVal);
-			if (changeY)
-				y = FlxMath.lerp((targetY * 1.3 * distancePerItem.y) + startPosition.y, y, lerpVal);
+			final targetX = changeX ? targetY * distancePerItem.x + startPosition.x : x;
+			final targetScreenY = changeY ? targetY * 1.3 * distancePerItem.y + startPosition.y : y;
+			if (x != targetX || y != targetScreenY)
+			{
+				final decay = Math.exp(-elapsed * 9.6);
+				if (x != targetX)
+					x = Math.abs(x - targetX) < 0.1 ? targetX : FlxMath.lerp(targetX, x, decay);
+				if (y != targetScreenY)
+					y = Math.abs(y - targetScreenY) < 0.1 ? targetScreenY : FlxMath.lerp(targetScreenY, y, decay);
+			}
 		}
 		super.update(elapsed);
 	}

@@ -89,103 +89,94 @@ class NumButton extends FlxSpriteGroup {
 
     public var onFocus:Bool = false;
 
-    var focusAdd:Bool = false;
-    var addHoldTime:Float = 0;
-
-    var focusDelete:Bool = false;
-    var deleteHoldTime:Float = 0;
+    static inline final RepeatDelay:Float = 0.3;
+    static inline final RepeatInterval:Float = 0.025;
+    var holdDirection:Int = 0;
+    var nextRepeat:Float = 0;
 
     override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-        if (max <= min || !follow.allowUpdate) return;
-
-        if (OptionsState.instance.mouseEvent.overlaps(OptionsState.instance.specBG) || OptionsState.instance.mouseEvent.overlaps(OptionsState.instance.downBG)) return;
-
-        var mouse = FlxG.mouse;
-
-		if (mouse.y > rod.y && mouse.y < (rod.y + rod.height) && mouse.x > (rod.x - rod.width * 4) && mouse.x < (rod.x + rod.width * 4) && mouse.justPressed)
-		{
-			onFocus = true;
-            lastMouseX = mouse.x;
-		}
-
-        var inputAllow:Bool = true;
-
-        if (Math.abs(OptionsState.instance.cataMove.velocity) > 2) inputAllow = false;
-
-        if (inputAllow) {
-            if (onFocus && mouse.pressed)
-                onHold();
-
-            if (mouse.justReleased)
-            {
-                onFocus = false;
-            }
-
-            if (mouse.overlaps(addButton))
-            {
-                if (mouse.justPressed) {  
-                    changeData(true);
-                    focusAdd = true;
-                }
-
-                if (mouse.pressed && focusAdd) {  
-                    OptionsState.instance.cataMove.inputAllow = false;
-                    if (addHoldTime > 0.3) {
-                        addHoldTime -= 0.01;
-                        changeData(true);
-                    } else {
-                        addHoldTime += elapsed;
-                    }
-
-                    if (addButton.scale.x > 0.8)
-                        addButton.scale.x = addButton.scale.y -= ((addButton.scale.x - 0.8) * (addButton.scale.x - 0.8) * 0.75);
-                } else {
-                    addHoldTime = 0;
-                    focusAdd = false;
-                }
-            } else {
-                addHoldTime = 0;
-                focusAdd = false;
-            }
-
-            if (mouse.overlaps(deleteButton))
-            {
-                if (mouse.justPressed) {  
-                    changeData(false);
-                    focusDelete = true;
-                }
-
-                if (mouse.pressed && focusDelete) {  
-                    OptionsState.instance.cataMove.inputAllow = false;
-                    if (deleteHoldTime > 0.3) {
-                        deleteHoldTime -= 0.01;
-                        changeData(false);
-                    } else {
-                        deleteHoldTime += elapsed;
-                    }
-
-                    if (deleteButton.scale.x > 0.8)
-                        deleteButton.scale.x = deleteButton.scale.y -= ((deleteButton.scale.x - 0.8) * (deleteButton.scale.x - 0.8) * 0.75);
-                } else {
-                    deleteHoldTime = 0;
-                    focusDelete = false;
-                }
-            } else {
-                deleteHoldTime = 0;
-                focusDelete = false;
-            }
+        if (max <= min || !follow.allowUpdate)
+        {
+            clearPointerInput();
+            return;
         }
 
-        if (addButton.scale.x < 1 && !focusAdd)
-            addButton.scale.x = addButton.scale.y += ((1 - addButton.scale.x) * (1 - addButton.scale.x) * 0.5);
-        if (deleteButton.scale.x < 1 && !focusDelete)
-            deleteButton.scale.x = deleteButton.scale.y += ((1 - deleteButton.scale.x) * (1 - deleteButton.scale.x) * 0.5);
+        final mouse = FlxG.mouse;
+        if (mouse.justPressed)
+        {
+            clearPointerInput();
+            beginPointerInput();
+        }
+        if (onFocus && (mouse.pressed || mouse.justReleased))
+            onHold();
+        else if (holdDirection != 0 && mouse.pressed)
+            updateHeldButton(mouse.justPressed ? 0 : elapsed);
+        if (!mouse.pressed)
+            clearPointerInput();
+
+        updateButtonScale(addButton, holdDirection > 0, elapsed);
+        updateButtonScale(deleteButton, holdDirection < 0, elapsed);
 	}
 
-    var lastMouseX = 0;
+    function clearPointerInput():Void
+    {
+        onFocus = false;
+        holdDirection = 0;
+    }
+
+    function beginPointerInput():Void
+    {
+        final state = OptionsState.instance;
+        if (Math.abs(state.cataMove.velocity) > 2 || state.mouseEvent.overlaps(state.specBG) || state.mouseEvent.overlaps(state.downBG))
+            return;
+
+        final mouse = FlxG.mouse;
+        final direction = mouse.overlaps(addButton) ? 1 : mouse.overlaps(deleteButton) ? -1 : 0;
+        if (direction != 0)
+        {
+            holdDirection = direction;
+            nextRepeat = RepeatDelay;
+            changeData(holdDirection, 1);
+        }
+        else if (mouse.y > rod.y && mouse.y < rod.y + rod.height && mouse.x > rod.x - rod.width * 4 && mouse.x < rod.x + rod.width * 4)
+        {
+            onFocus = true;
+            lastMouseX = mouse.x;
+        }
+    }
+
+    function updateHeldButton(elapsed:Float):Void
+    {
+        final button = holdDirection > 0 ? addButton : deleteButton;
+        if (!FlxG.mouse.overlaps(button))
+        {
+            holdDirection = 0;
+            return;
+        }
+        OptionsState.instance.cataMove.inputAllow = false;
+        nextRepeat -= Math.min(elapsed, 0.1);
+        if (nextRepeat <= 0)
+        {
+            final repeats = 1 + Math.floor(-nextRepeat / RepeatInterval);
+            nextRepeat += repeats * RepeatInterval;
+            changeData(holdDirection, repeats);
+        }
+    }
+
+    function updateButtonScale(button:FlxSprite, held:Bool, elapsed:Float):Void
+    {
+        final target = held ? 0.8 : 1.0;
+        final current = button.scale.x;
+        if (current == target)
+            return;
+        final value = Math.abs(current - target) < 0.001 ? target : FlxMath.lerp(target, current, Math.exp(-elapsed * 12));
+        button.scale.set(value, value);
+    }
+
+    var lastMouseX:Float = 0;
     function onHold()
 	{
         OptionsState.instance.cataMove.inputAllow = false;
@@ -201,18 +192,18 @@ class NumButton extends FlxSpriteGroup {
 		if (rod.x + rod.width > startX + moveBG.width)
 			rod.x = startX + moveBG.width - rod.width;
 
-		var percent = (rod.x - moveBG.x) / (moveBG.width - rod.width);
+		final travel = moveBG.width - rod.width;
+		if (travel <= 0)
+			return;
+		var percent = FlxMath.bound((rod.x - moveBG.x) / travel, 0, 1);
         var outputData = FlxMath.roundDecimal(min + (max - min) * percent, follow.decimals);
         rectUpdate(percent, outputData);
 	}
 
-    function changeData(isAdd:Bool)
+    function changeData(direction:Int, count:Int)
 	{
 		var outputData:Float = follow.getValue();
-		if (isAdd)
-			outputData += Math.pow(0.1, follow.decimals);
-		else
-			outputData -= Math.pow(0.1, follow.decimals);
+		outputData += direction * count * Math.pow(0.1, follow.decimals);
 
 		if (outputData < min)
 			outputData = min;
@@ -232,7 +223,7 @@ class NumButton extends FlxSpriteGroup {
 			moveDis._frame.frame.width = 1;
 		rod.x = follow.followX + follow.innerX + innerX + deleteButton.width * 1.2 + (moveBG.width - rod.width) * percent;
 
-        if (outputData == null) return;
+        if (outputData == null || outputData == follow.getValue()) return;
         follow.setValue(outputData);
 		follow.change();
         follow.updateDisText();

@@ -35,7 +35,9 @@ class VirtualPointerOverlay extends Sprite
     var wheelTouch:Int = -1;
     var sensitivityTouch:Int = -1;
     var wheelLastY:Float = 0;
+    var wheelStep:Float = 8;
     var scrollRemainder:Float = 0;
+    final pointerPoint = new Point();
     var touches:IntMap<String> = new IntMap();
     var held:StringMap<Int> = new StringMap();
     var surfaceWidth:Int = 0;
@@ -264,11 +266,7 @@ class VirtualPointerOverlay extends Sprite
             }
             else if (action == 'wheel' && wheelTouch == id)
             {
-                scrollRemainder += wheelLastY - event.stageY;
-                wheelLastY = event.stageY;
-                var step = Math.max(8.0, Math.min(surfaceWidth / 56, surfaceHeight / 36));
-                var ticks = Std.int(scrollRemainder / step);
-                if (ticks != 0) { mouse.scroll(ticks); dispatchMouse(MouseEvent.MOUSE_WHEEL, ticks); scrollRemainder -= ticks * step; }
+                scrollWheel(event.stageY);
             }
             else if (action == 'sensitivity' && sensitivityTouch == id)
             {
@@ -284,6 +282,7 @@ class VirtualPointerOverlay extends Sprite
             }
             else if (action == 'wheel' && wheelTouch == id)
             {
+                scrollWheel(event.stageY);
                 wheelTouch = -1;
                 scrollRemainder = 0;
                 panel.setPressed('wheel', false);
@@ -337,16 +336,42 @@ class VirtualPointerOverlay extends Sprite
 
     function movePointer(x:Float, y:Float):Void
     {
-        var old = FlxG.game.globalToLocal(new Point(lastX, lastY));
-        var next = FlxG.game.globalToLocal(new Point(x, y));
-        var topLeft = FlxG.game.globalToLocal(new Point(0, 0));
-        var bottomRight = FlxG.game.globalToLocal(new Point(surfaceWidth, surfaceHeight));
-        var gain = 0.4 + sensitivity * 1.2;
-        mouse.virtualX = clampPosition(mouse.virtualX + (next.x - old.x) * gain, topLeft.x, bottomRight.x);
-        mouse.virtualY = clampPosition(mouse.virtualY + (next.y - old.y) * gain, topLeft.y, bottomRight.y);
+        if (x == lastX && y == lastY) return;
+        setLocalPoint(lastX, lastY);
+        final oldLocalX = pointerPoint.x;
+        final oldLocalY = pointerPoint.y;
+        setLocalPoint(x, y);
+        final gain = 0.4 + sensitivity * 1.2;
+        final targetX = mouse.virtualX + (pointerPoint.x - oldLocalX) * gain;
+        final targetY = mouse.virtualY + (pointerPoint.y - oldLocalY) * gain;
+        setLocalPoint(0, 0);
+        final minX = pointerPoint.x;
+        final minY = pointerPoint.y;
+        setLocalPoint(surfaceWidth, surfaceHeight);
+        final nextX = clampPosition(targetX, minX, pointerPoint.x);
+        final nextY = clampPosition(targetY, minY, pointerPoint.y);
         lastX = x;
         lastY = y;
+        if (nextX == mouse.virtualX && nextY == mouse.virtualY) return;
+        mouse.virtualX = nextX;
+        mouse.virtualY = nextY;
         dispatchMouse(MouseEvent.MOUSE_MOVE);
+    }
+
+    inline function setLocalPoint(x:Float, y:Float):Void
+    {
+        pointerPoint.setTo(x, y);
+        @:privateAccess FlxG.game.__globalToLocal(pointerPoint, pointerPoint);
+    }
+
+    function scrollWheel(y:Float):Void
+    {
+        scrollRemainder += wheelLastY - y;
+        wheelLastY = y;
+        final ticks = Std.int(scrollRemainder / wheelStep);
+        if (ticks == 0) return;
+        scrollRemainder -= ticks * wheelStep;
+        dispatchMouse(MouseEvent.MOUSE_WHEEL, ticks);
     }
 
     inline function clampPosition(value:Float, start:Float, end:Float):Float
@@ -412,10 +437,11 @@ class VirtualPointerOverlay extends Sprite
     function dispatchMouse(type:String, delta:Int = 0, cancelClick:Bool = false):Void
     {
         mouse.syncPosition();
-        var position = FlxG.game.localToGlobal(new Point(mouse.virtualX, mouse.virtualY));
+        pointerPoint.setTo(mouse.virtualX, mouse.virtualY);
+        @:privateAccess FlxG.game.__getRenderTransform().__transformPoint(pointerPoint);
         // OpenFL uses this path for hit testing, focus, hover, click and drag state.
-        var nativePosition = @:privateAccess rootStage.__displayMatrix.transformPoint(position);
-        dispatchStageMouse(type, nativePosition, delta, cancelClick);
+        @:privateAccess rootStage.__displayMatrix.__transformPoint(pointerPoint);
+        dispatchStageMouse(type, pointerPoint, delta, cancelClick);
     }
 
     function dispatchStageMouse(type:String, nativePosition:Point, delta:Int, cancelClick:Bool):Void
@@ -459,6 +485,7 @@ class VirtualPointerOverlay extends Sprite
     {
         surfaceWidth = rootStage.stageWidth;
         surfaceHeight = rootStage.stageHeight;
+        wheelStep = Math.max(8.0, Math.min(surfaceWidth / 56, surfaceHeight / 36));
         panel.layout(surfaceWidth, surfaceHeight, keyboardVisible, sensitivity);
         for (action in held.keys()) panel.setPressed(action, true);
         panel.setPressed('wheel', wheelTouch != -1);

@@ -920,6 +920,9 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		{
 			if(PsychUIInputText.focusOn == null) //If not typing anything
 			{
+				var wheelDelta = FlxG.mouse.wheel;
+				var scrollUp = virtualPad.buttonUp.pressed || FlxG.keys.pressed.W;
+				var scrollDown = virtualPad.buttonDown.pressed || FlxG.keys.pressed.S;
 				if(virtualPad.buttonC.justPressed || FlxG.keys.justPressed.F12)
 				{
 					super.update(elapsed);
@@ -1111,31 +1114,8 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 					else loadSection(0);
 					Conductor.songPosition = FlxG.sound.music.time = vocals.time = opponentVocals.time = timeToGoBack;
 				}
-				else if(virtualPad.buttonUp.pressed || FlxG.keys.pressed.W != virtualPad.buttonDown.pressed || FlxG.keys.pressed.S || FlxG.mouse.wheel != 0)
-				{
-					if(FlxG.sound.music.playing)
-						setSongPlaying(false);
-
-					if(mouseSnapCheckBox.checked && FlxG.mouse.wheel != 0)
-					{
-						var snap:Float = Conductor.stepCrochet / (curQuant/16) / curZoom;
-						var timeAdd:Float = (virtualPad.buttonY.pressed || FlxG.keys.pressed.SHIFT ? 4 : 1) / (holdingAlt ? 4 : 1) * -FlxG.mouse.wheel * snap;
-						var time:Float = Math.round((FlxG.sound.music.time + timeAdd) / snap) * snap;
-						if(time > 0) time += 0.000001; //goes at the start of a section more properly
-						FlxG.sound.music.time = time;
-					}
-					else
-					{
-						var speedMult:Float = (virtualPad.buttonY.pressed || FlxG.keys.pressed.SHIFT ? 4 : 1) * (FlxG.mouse.wheel != 0 ? 4 : 1) / (holdingAlt ? 4 : 1);
-						if(virtualPad.buttonUp.pressed || FlxG.keys.pressed.W || FlxG.mouse.wheel > 0)
-							FlxG.sound.music.time -= Conductor.crochet * speedMult * 1.5 * elapsed / curZoom;
-						else if(virtualPad.buttonDown.pressed || FlxG.keys.pressed.S || FlxG.mouse.wheel < 0)
-							FlxG.sound.music.time += Conductor.crochet * speedMult * 1.5 * elapsed / curZoom;
-					}
-
-					FlxG.sound.music.time = FlxMath.bound(FlxG.sound.music.time, 0, FlxG.sound.music.length - 1);
-					if(FlxG.sound.music.playing) setSongPlaying(!FlxG.sound.music.playing);
-				}
+				else if (wheelDelta != 0 || scrollUp != scrollDown)
+					scrollChart(wheelDelta, scrollUp, holdingAlt, elapsed);
 				else if(virtualPad.buttonX.justPressed || FlxG.keys.justPressed.SPACE)
 				{
 					setSongPlaying(!FlxG.sound.music.playing);
@@ -1143,6 +1123,7 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			}
 
 			if(!songFinished) Conductor.songPosition = FlxMath.bound(FlxG.sound.music.time + Conductor.offset, 0, FlxG.sound.music.length - 1);
+			syncPlaybackSection();
 			updateScrollY();
 		}
 
@@ -1160,11 +1141,6 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 				vocals.pause();
 			if(FlxG.sound.music.time >= opponentVocals.length)
 				opponentVocals.pause();
-
-			while(curSec > 0 && Conductor.songPosition < cachedSectionTimes[curSec])
-				loadSection(curSec - 1);
-			while(curSec < cachedSectionTimes.length - 1 && Conductor.songPosition >= cachedSectionTimes[curSec + 1])
-				loadSection(curSec + 1);
 		}
 
 		if(PsychUIInputText.focusOn == null && lastFocus == null)
@@ -2046,6 +2022,47 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			positionNoteYOnTime(note, section);
 			if (note.isEvent) cast(note, EventMetaNote).updateEventText();
 		}
+	}
+
+	function scrollChart(wheelDelta:Int, scrollUp:Bool, holdingAlt:Bool, elapsed:Float):Void
+	{
+		var music = FlxG.sound.music;
+		if (music.playing) setSongPlaying(false);
+
+		var speed = (virtualPad.buttonY.pressed || FlxG.keys.pressed.SHIFT ? 4 : 1) / (holdingAlt ? 4 : 1);
+		var time = music.time;
+		if (wheelDelta != 0 && mouseSnapCheckBox.checked)
+		{
+			var snap = Conductor.stepCrochet / (curQuant / 16) / curZoom;
+			time = Math.round((time - wheelDelta * speed * snap) / snap) * snap;
+			if (time > 0) time += 0.000001;
+		}
+		else
+		{
+			// One wheel tick keeps the old 60 FPS seek distance regardless of update rate.
+			var distance = wheelDelta != 0 ? -wheelDelta * 0.1 : (scrollUp ? -1 : 1) * 1.5 * elapsed;
+			time += Conductor.crochet * speed * distance / curZoom;
+		}
+		music.time = FlxMath.bound(time, 0, Math.max(0, music.length - 1));
+	}
+
+	function syncPlaybackSection():Void
+	{
+		var lastSection = cachedSectionBPMs.length - 1;
+		if (lastSection < 0) return;
+
+		var position = Conductor.songPosition;
+		if (curSec >= 0 && curSec <= lastSection && position >= cachedSectionTimes[curSec]
+			&& (curSec == lastSection || position < cachedSectionTimes[curSec + 1])) return;
+
+		var lower = 0;
+		var upper = lastSection;
+		while (lower < upper)
+		{
+			var middle = Std.int((lower + upper + 1) / 2);
+			if (position >= cachedSectionTimes[middle]) lower = middle; else upper = middle - 1;
+		}
+		if (lower != curSec) loadSection(lower);
 	}
 
 	function updateScrollY()

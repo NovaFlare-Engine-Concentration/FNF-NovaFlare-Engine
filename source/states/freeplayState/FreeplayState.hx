@@ -145,6 +145,8 @@ class FreeplayState extends MusicBeatState
 
 	var noMatchText:FlxText;
 	var searchCountText:FlxText;
+	var searchMatches:Array<Int> = [];
+	var searchEffectiveIds:Array<Int> = [];
 
 	override function create()
 	{
@@ -436,6 +438,7 @@ class FreeplayState extends MusicBeatState
 		replayMove.useLerp = true;
 		replayMove.lerpSmooth = 10;
 		replayMove.mouseWheelSensitivity = -1000;
+		replayMove.dragSensitivity = -1;
 		replayMove.event = replayMoveEvent;
 		replayMove.forceUpdateEvent = false;
 		add(replayMove);
@@ -564,27 +567,27 @@ class FreeplayState extends MusicBeatState
 	public final songPosiStart:Float = 720 * 0.3;
 	public static var songPosiData:Float = 720 * 0.3; //神人haxe不能用FlxG.height
 	public var rectInter:Float = 0.97;
+	public function invalidateSongLayout():Void {
+		if (songsMove != null) songsMove.forceUpdateEvent = true;
+	}
+
 	public function songMoveEvent(){
 		if (songGroup.length <= 0) return;
-		var scrolling:Bool = songsMove != null && songsMove.state != 'stop';
-		for (i in 0...songGroup.length) {
-			songGroup[i].moveY(songPosiData + getEffectiveId(songGroup[i].id) * SongRect.fixHeight * rectInter);
-			// Horizontal arc easing is only visible for rows in the viewport.
-			// Avoid pow/lerp work for the other ~50 mod rows on every drag frame.
-			if (updateSongVisibility(songGroup[i])) {
-				songGroup[i].calcX();
-				songGroup[i].setScrollRendering(scrolling);
+		final decay = Math.exp(-songsMove.saveElapsed * songsMove.lerpSmooth);
+		final rowSpacing = SongRect.fixHeight * rectInter;
+		var settling = false;
+		for (song in songGroup) {
+			settling = song.moveY(songPosiData + getEffectiveId(song.id) * rowSpacing, decay) || settling;
+			if (updateSongVisibility(song)) {
+				settling = song.calcX(decay) || settling;
 			}
 		}
+		songsMove.forceUpdateEvent = settling;
 	}
 
 	public function getEffectiveId(id:Int):Int {
 		if (!isSearchActive) return id;
-		var count = 0;
-		for (j in 0...id) {
-			if (songGroup[j].searchMatch) count++;
-		}
-		return count;
+		return id >= 0 && id < searchEffectiveIds.length ? searchEffectiveIds[id] : 0;
 	}
 
 	var holdTime:Float = 0;
@@ -640,13 +643,13 @@ class FreeplayState extends MusicBeatState
 			{
 				if (FlxG.keys.justPressed.HOME)
 				{
-					curSelected = 0;
+					curSelected = isSearchActive && searchMatches.length > 0 ? searchMatches[0] : 0;
 					changeSelection();
 					holdTime = 0;
 				}
 				else if (FlxG.keys.justPressed.END)
 				{
-					curSelected = songGroup.length - 1;
+					curSelected = isSearchActive && searchMatches.length > 0 ? searchMatches[searchMatches.length - 1] : songGroup.length - 1;
 					changeSelection();
 					holdTime = 0;
 				}
@@ -778,10 +781,9 @@ class FreeplayState extends MusicBeatState
 				}
 			}
 
+			final inReplayViewport = mouseY >= replayStartY && mouseY < FlxG.height - 60;
 			for (r in replayGroup)
-			{
-				r.updateHover(mouseX, mouseY);
-			}
+				if (r.updateHover(mouseX, mouseY, mouseEvent, inReplayViewport)) break;
 		}
 
 		searchJustUnfocused = false;
@@ -1215,6 +1217,8 @@ class FreeplayState extends MusicBeatState
 		}
 		replayGroup = [];
 		replayPosiData = 0;
+		if (replayMove != null)
+			replayMove.resetTo(0);
 
 		if (curDifficulty < 0 || curDifficulty >= Difficulty.list.length)
 		{
@@ -1263,16 +1267,24 @@ class FreeplayState extends MusicBeatState
 		if (replayMove != null)
 			replayMove.moveLimit = [0, maxScroll];
 
+		replayMoveEvent();
 		updateReplaySortLabel();
 	}
 
 	public function replayMoveEvent()
 	{
+		final bottom = FlxG.height - 60;
+		final rowSpacing = ReplayRect.fixHeight * 1.3;
 		for (i in 0...replayGroup.length)
 		{
-			var baseY:Float = replayStartY + i * ReplayRect.fixHeight * 1.3 - replayPosiData;
-			replayGroup[i].moveY(baseY);
-			replayGroup[i].x = replayStartX + 80 - (baseY - replayStartY) * replaySlope;
+			final row = replayGroup[i];
+			final baseY = replayStartY + i * rowSpacing - replayPosiData;
+			final onscreen = baseY + ReplayRect.fixHeight > replayStartY && baseY < bottom;
+			if (row.visible != onscreen) row.visible = onscreen;
+			if (row.active != onscreen) row.active = onscreen;
+			if (!onscreen) continue;
+			row.moveY(baseY);
+			row.x = replayStartX + 80 - (baseY - replayStartY) * replaySlope;
 		}
 	}
 
@@ -1363,6 +1375,41 @@ class FreeplayState extends MusicBeatState
 			replaySortText.text = label;
 	}
 
+	function getVisibleSongCount():Int
+	{
+		return isSearchActive ? searchMatches.length : songGroup.length;
+	}
+
+	function updateSongScrollBounds():Void
+	{
+		final center = (FlxG.height - SongRect.fixHeight) * 0.5;
+		final count = getVisibleSongCount();
+		final extraHeight = count > 0 ? expandedSongHeight() : 0;
+		songsMove.moveLimit[0] = center - Math.max(0, count - 1) * SongRect.fixHeight * rectInter - extraHeight;
+		songsMove.moveLimit[1] = center;
+	}
+
+	inline function expandedSongHeight():Float
+	{
+		return Difficulty.list.length * DiffRect.fixHeight * 1.05 + SongRect.fixHeight * 0.2;
+	}
+
+	@:allow(states.freeplayState.objects.song.SongRect)
+	function scrollSelectedSong(includeDifficulty:Bool):Void
+	{
+		updateSongScrollBounds();
+		if (getVisibleSongCount() == 0 || SongRect.openRect == null) return;
+
+		final selected = isSearchActive && !songGroup[curSelected].searchMatch ? SongRect.openRect.id : curSelected;
+		final center = (FlxG.height - SongRect.fixHeight) * 0.5;
+		var destination = center - getEffectiveId(selected) * SongRect.fixHeight * rectInter;
+		if (selected > SongRect.openRect.id)
+			destination -= expandedSongHeight();
+		else if (includeDifficulty && selected == SongRect.openRect.id && curDifficulty >= 0)
+			destination -= (curDifficulty + 1) * DiffRect.fixHeight * 1.05;
+		songsMove.tweenData = destination;
+	}
+
 	public function jumpSongs(up:Bool):Void
 	{
 		if (songGroup != null && songGroup.length > 0)
@@ -1371,17 +1418,15 @@ class FreeplayState extends MusicBeatState
 
 	public function changeSelection(change:Int = 0, playSound:Bool = true)
 	{
+		if (songGroup.length == 0) return;
 		if (isSearchActive && change != 0)
 		{
-			var step:Int = change > 0 ? 1 : -1;
-			var remaining:Int = Std.int(Math.abs(change));
-			var start:Int = curSelected;
-			while (remaining > 0)
-			{
-				curSelected = FlxMath.wrap(curSelected + step, 0, songGroup.length - 1);
-				if (curSelected == start) break;
-				if (songGroup[curSelected].searchMatch) remaining--;
-			}
+			final count = searchMatches.length;
+			if (count == 0) return;
+			final current = getEffectiveId(curSelected);
+			final index = current + change - (!songGroup[curSelected].searchMatch && change > 0 ? 1 : 0);
+			final wrapped = index % count;
+			curSelected = searchMatches[wrapped < 0 ? wrapped + count : wrapped];
 		}
 		else
 		{
@@ -1391,7 +1436,7 @@ class FreeplayState extends MusicBeatState
 		Mods.currentModDirectory = songsData[curSelected].folder;
 		PlayState.storyWeek = songsData[curSelected].week;
 
-		songsMove.tweenData = FlxG.height * 0.5 - SongRect.fixHeight * 0.5 - getEffectiveId(curSelected) * SongRect.fixHeight * rectInter - (curSelected <= SongRect.openRect.id ? 0 : Difficulty.list.length * DiffRect.fixHeight * 1.05 + SongRect.fixHeight * (0.1 * 2));
+		scrollSelectedSong(false);
 		
 		if (playSound) FlxG.sound.play(Paths.sound('scrollMenu'), 0.4);
 
@@ -1539,9 +1584,12 @@ class FreeplayState extends MusicBeatState
 		if (stateDestroyed) return;
 
 		isSearchActive = (text != '');
+		invalidateSongLayout();
 
 		if (!isSearchActive)
 		{
+			searchMatches.resize(0);
+			searchEffectiveIds.resize(0);
 			noMatchText.visible = false;
 			for (song in songGroup)
 			{
@@ -1549,39 +1597,39 @@ class FreeplayState extends MusicBeatState
 			}
 			searchCountText.text = '${songGroup.length} charts';
 			searchCountText.visible = true;
+			scrollSelectedSong(true);
 			return;
 		}
 
 		var lowerText:String = text.toLowerCase();
-		var firstMatch:Int = -1;
 		var openStillMatches:Bool = false;
+		searchMatches.resize(0);
+		searchEffectiveIds.resize(songGroup.length);
 
 		for (song in songGroup)
 		{
 			var match:Bool = song.songNameSt.toLowerCase().indexOf(lowerText) >= 0
 				|| song.songMusican.toLowerCase().indexOf(lowerText) >= 0;
 			song.searchMatch = match;
-			if (match && firstMatch < 0)
-				firstMatch = song.id;
-			if (match && song == SongRect.openRect && song.diffAdded)
+			searchEffectiveIds[song.id] = searchMatches.length;
+			if (!match) continue;
+			searchMatches.push(song.id);
+			if (song == SongRect.openRect && song.diffAdded)
 				openStillMatches = true;
 		}
 
-		var matchCount:Int = 0;
-		for (song in songGroup)
-		{
-			if (song.searchMatch) matchCount++;
-		}
-		searchCountText.text = '$matchCount / ${songGroup.length} charts found';
+		searchCountText.text = '${searchMatches.length} / ${songGroup.length} charts found';
 		searchCountText.visible = true;
 
-		noMatchText.visible = (firstMatch < 0);
+		noMatchText.visible = (searchMatches.length == 0);
 
-		if (!openStillMatches && firstMatch >= 0)
+		if (!openStillMatches && searchMatches.length > 0)
 		{
-			curSelected = firstMatch;
-			songGroup[firstMatch].changeSelectAll(true);
+			curSelected = searchMatches[0];
+			songGroup[curSelected].changeSelectAll(true);
 		}
+		else
+			scrollSelectedSong(true);
 	}
 
 	function rectOnScreen(r:SongRect):Bool {

@@ -60,7 +60,7 @@ class StoryMenuState extends MusicBeatState
 			curWeek = 0;
 		persistentUpdate = persistentDraw = true;
 
-		scoreText = new FlxText(FlxG.width * 0.5, 5, 1280, "SCORE: 49324858", 36);
+		scoreText = new FlxText(FlxG.width * 0.5, 5, 1280, "WEEK SCORE:" + displayedScore, 36);
 		scoreText.setFormat(Assets.getFont("assets/fonts/montserrat.ttf").fontName, 32);
 		scoreText.alignment = CENTER;
 		scoreText.screenCenter(X);
@@ -210,14 +210,19 @@ class StoryMenuState extends MusicBeatState
 
 	override function update(elapsed:Float)
 	{
-		// scoreText.setFormat('VCR OSD Mono', 32);
-		lerpScore = Math.floor(FlxMath.lerp(intendedScore, lerpScore, Math.exp(-elapsed * 30)));
-		if (Math.abs(intendedScore - lerpScore) < 10)
-			lerpScore = intendedScore;
+		if (lerpScore != intendedScore)
+		{
+			lerpScore = FlxMath.lerp(intendedScore, lerpScore, Math.exp(-elapsed * 30));
+			if (Math.abs(intendedScore - lerpScore) < 10)
+				lerpScore = intendedScore;
 
-		scoreText.text = "WEEK SCORE:" + lerpScore;
-
-		// FlxG.watch.addQuick('font', scoreText.font);
+			final score = Math.floor(lerpScore);
+			if (score != displayedScore)
+			{
+				displayedScore = score;
+				scoreText.text = "WEEK SCORE:" + displayedScore;
+			}
+		}
 
 		if (!movedBack && !selectedWeek)
 		{
@@ -412,7 +417,8 @@ class StoryMenuState extends MusicBeatState
 		#end
 	}
 
-	var lerpScore:Int = 0;
+	var lerpScore:Float = 0;
+	var displayedScore:Int = 0;
 	var intendedScore:Int = 0;
 
 	function changeWeek(change:Int = 0):Void
@@ -490,19 +496,13 @@ class StoryMenuState extends MusicBeatState
 		}
 
 		var leWeek:WeekData = loadedWeeks[curWeek];
-		var stringThing:Array<String> = [];
-		for (i in 0...leWeek.songs.length)
+		final trackList = new StringBuf();
+		for (song in leWeek.songs)
 		{
-			stringThing.push(leWeek.songs[i][0]);
+			trackList.add(song[0]);
+			trackList.add('\n');
 		}
-
-		txtTracklist.text = '';
-		for (i in 0...stringThing.length)
-		{
-			txtTracklist.text += stringThing[i] + '\n';
-		}
-
-		txtTracklist.text = txtTracklist.text.toUpperCase();
+		txtTracklist.text = trackList.toString().toUpperCase();
 
 		txtTracklist.screenCenter(X);
 		txtTracklist.x -= FlxG.width * 0.35;

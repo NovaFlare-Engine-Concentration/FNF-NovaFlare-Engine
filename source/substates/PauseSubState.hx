@@ -52,6 +52,10 @@ class PauseSubState extends MusicBeatSubstate
 	var menuText:Array<FlxText> = [];
 	var menuTextStart:FlxTimer;
 	var menuTextTween:Array<FlxTween> = [];
+	var nextClockUpdate:Float;
+	var displayedSong:String;
+	var displayedDifficulty:String;
+	var displayedDeathCount:Int;
 
 	public static var pauseMusic:FlxSound;
 	public static var songName:String = null;
@@ -325,13 +329,16 @@ class PauseSubState extends MusicBeatSubstate
 		dataText.updateHitbox();
 		add(dataText);
 
-		songText = new FlxText(0, 15, 0, PlayState.SONG.song + ' - ' + Difficulty.getString().toUpperCase(), 32);
+		displayedSong = PlayState.SONG.song;
+		displayedDifficulty = Difficulty.getString();
+		songText = new FlxText(0, 15, 0, displayedSong + ' - ' + displayedDifficulty.toUpperCase(), 32);
 		songText.setFormat(font, 25);
 		songText.antialiasing = ClientPrefs.data.antialiasing;
 		songText.updateHitbox();
 		add(songText);
 
-		ballText = new FlxText(0, 15, 0, 'Blueballed: ' + PlayState.deathCounter, 32);
+		displayedDeathCount = PlayState.deathCounter;
+		ballText = new FlxText(0, 15, 0, 'Blueballed: ' + displayedDeathCount, 32);
 		ballText.setFormat(font, 25);
 		ballText.updateHitbox();
 		ballText.antialiasing = ClientPrefs.data.antialiasing;
@@ -349,7 +356,7 @@ class PauseSubState extends MusicBeatSubstate
 		botText.antialiasing = ClientPrefs.data.antialiasing;
 		add(botText);
 
-		cheatingText = new FlxText(0, 15, 0, 'Cheating: ' + (PlayState.chartingMode ? 'ON' : 'OFF'), 32);
+		cheatingText = new FlxText(0, 15, 0, PlayState.chartingMode ? 'Chart editor debug: ON' : 'Chart editor debug: OFF', 32);
 		cheatingText.setFormat(font, 25);
 		cheatingText.updateHitbox();
 		cheatingText.antialiasing = ClientPrefs.data.antialiasing;
@@ -383,12 +390,13 @@ class PauseSubState extends MusicBeatSubstate
 		add(mismatchText);
 
 		menuText = [dataText, songText, ballText, practiceText, botText, cheatingText, engineText, formatText, mismatchText];
+		nextClockUpdate = haxe.Timer.stamp() + 1;
 
 		var curText = 0;
-		for (i in menuText)
+		for (label in menuText)
 		{
-			i.alpha = 0;
-			i.x = 1280 + 200;
+			label.alpha = 0;
+			label.x = 1280 - 15 - label.width;
 		}
 
 		menuTextStart = new FlxTimer().start(0.1, function(tmr:FlxTimer)
@@ -434,22 +442,7 @@ class PauseSubState extends MusicBeatSubstate
 			pauseMusic.volume += 0.01 * elapsed;
 		super.update(elapsed);
 
-		dataText.text = Date.now().toString();
-
-		songText.text = PlayState.SONG.song + ' - ' + Difficulty.getString().toUpperCase();
-
-		ballText.text = 'Blueballed: ' + PlayState.deathCounter;
-
-		practiceText.text = 'Practice Mode: ' + (PlayState.instance.practiceMode ? 'ON' : 'OFF');
-
-		botText.text = 'Botplay: ' + (PlayState.instance.cpuControlled ? 'ON' : 'OFF');
-
-		cheatingText.text = 'Chart editor debug: ' + (PlayState.chartingMode ? 'ON' : 'OFF');
-
-		for (i in menuText)
-		{
-			i.x = 1280 - 15 - i.width;
-		}
+		updateMenuInfo();
 
 		var upP = controls.UI_UP_P;
 		var downP = controls.UI_DOWN_P;
@@ -457,34 +450,14 @@ class PauseSubState extends MusicBeatSubstate
 		var rightP = controls.UI_RIGHT_P;
 		var accept = controls.ACCEPT;
 
+		// Match the original easing at 60 updates per second across other update rates.
+		final scrollDecay = Math.exp(-elapsed * 9.17);
 		switch (staymainmenu)
 		{
 			case 'base':
-				for (i in 0...options.length)
-				{
-					optionsAlphabet[i].x = FlxMath.lerp((curSelected - i) * 45.5 + 100 + (i == curSelected ? 75 : 0), optionsAlphabet[i].x,
-						FlxMath.bound(1 - (elapsed * 8.5), 0, 1));
-					optionsAlphabet[i].y = FlxMath.lerp((i - curSelected) * 180 + 325, optionsAlphabet[i].y, FlxMath.bound(1 - (elapsed * 8.5), 0, 1));
-
-					optionsBars[i * 2].x = optionsAlphabet[i].x - 300;
-					optionsBars[i * 2].y = optionsAlphabet[i].y - 30;
-
-					optionsBars[i * 2 + 1].x = optionsAlphabet[i].x - 300;
-					optionsBars[i * 2 + 1].y = optionsAlphabet[i].y - 30;
-				}
+				moveOptionRows(optionsAlphabet, optionsBars, curSelected, scrollDecay);
 			case 'debug':
-				for (i in 0...debugType.length)
-				{
-					debugAlphabet[i].x = FlxMath.lerp((debugCurSelected - i) * 45.5 + 100 + (i == debugCurSelected ? 75 : 0), debugAlphabet[i].x,
-						FlxMath.bound(1 - (elapsed * 8.5), 0, 1));
-					debugAlphabet[i].y = FlxMath.lerp((i - debugCurSelected) * 180 + 325, debugAlphabet[i].y, FlxMath.bound(1 - (elapsed * 8.5), 0, 1));
-
-					debugBars[i * 2].x = debugAlphabet[i].x - 300;
-					debugBars[i * 2].y = debugAlphabet[i].y - 30;
-
-					debugBars[i * 2 + 1].x = debugAlphabet[i].x - 300;
-					debugBars[i * 2 + 1].y = debugAlphabet[i].y - 30;
-				}
+				moveOptionRows(debugAlphabet, debugBars, debugCurSelected, scrollDecay);
 
 				var text = debugAlphabet[debugCurSelected];
 				if (debugOptionValue() != null)
@@ -530,19 +503,7 @@ class PauseSubState extends MusicBeatSubstate
 				else
 					skipTimeText.y = 1000;
 			case 'difficulty':
-				for (i in 0...difficultyAlphabet.length)
-				{
-					difficultyAlphabet[i].x = FlxMath.lerp((difficultyCurSelected - i) * 45.5 + 100 + (i == difficultyCurSelected ? 75 : 0),
-						difficultyAlphabet[i].x, FlxMath.bound(1 - (elapsed * 8.5), 0, 1));
-					difficultyAlphabet[i].y = FlxMath.lerp((i - difficultyCurSelected) * 180 + 325, difficultyAlphabet[i].y,
-						FlxMath.bound(1 - (elapsed * 8.5), 0, 1));
-
-					difficultyBars[i * 2].x = difficultyAlphabet[i].x - 300;
-					difficultyBars[i * 2].y = difficultyAlphabet[i].y - 30;
-
-					difficultyBars[i * 2 + 1].x = difficultyAlphabet[i].x - 300;
-					difficultyBars[i * 2 + 1].y = difficultyAlphabet[i].y - 30;
-				}
+				moveOptionRows(difficultyAlphabet, difficultyBars, difficultyCurSelected, scrollDecay);
 		}
 
 		if (upP)
@@ -552,6 +513,55 @@ class PauseSubState extends MusicBeatSubstate
 
 		if (accept)
 			doEvent();
+	}
+
+	function updateMenuInfo():Void
+	{
+		final now = haxe.Timer.stamp();
+		if (now >= nextClockUpdate)
+		{
+			nextClockUpdate = now + 1;
+			setInfoText(dataText, Date.now().toString());
+		}
+
+		final difficulty = Difficulty.getString();
+		if (displayedSong != PlayState.SONG.song || displayedDifficulty != difficulty)
+		{
+			displayedSong = PlayState.SONG.song;
+			displayedDifficulty = difficulty;
+			setInfoText(songText, displayedSong + ' - ' + displayedDifficulty.toUpperCase());
+		}
+		if (displayedDeathCount != PlayState.deathCounter)
+		{
+			displayedDeathCount = PlayState.deathCounter;
+			setInfoText(ballText, 'Blueballed: ' + displayedDeathCount);
+		}
+
+		setInfoText(practiceText, PlayState.instance.practiceMode ? 'Practice Mode: ON' : 'Practice Mode: OFF');
+		setInfoText(botText, PlayState.instance.cpuControlled ? 'Botplay: ON' : 'Botplay: OFF');
+		setInfoText(cheatingText, PlayState.chartingMode ? 'Chart editor debug: ON' : 'Chart editor debug: OFF');
+	}
+
+	function setInfoText(label:FlxText, value:String):Void
+	{
+		if (label.text == value)
+			return;
+		label.text = value;
+		label.x = 1280 - 15 - label.width;
+	}
+
+	function moveOptionRows(labels:Array<FlxText>, bars:Array<FlxSprite>, selected:Int, decay:Float):Void
+	{
+		for (index in 0...labels.length)
+		{
+			final label = labels[index];
+			final targetX = (selected - index) * 45.5 + 100 + (index == selected ? 75 : 0);
+			final targetY = (index - selected) * 180 + 325;
+			label.x = Math.abs(targetX - label.x) < 0.05 ? targetX : FlxMath.lerp(targetX, label.x, decay);
+			label.y = Math.abs(targetY - label.y) < 0.05 ? targetY : FlxMath.lerp(targetY, label.y, decay);
+			bars[index * 2].setPosition(label.x - 300, label.y - 30);
+			bars[index * 2 + 1].setPosition(label.x - 300, label.y - 30);
+		}
 	}
 
 	function changeOptions(num:Int)

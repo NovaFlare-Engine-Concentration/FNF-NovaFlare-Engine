@@ -198,18 +198,21 @@ class OptionsState extends MusicBeatState
 
 	override function update(elapsed:Float)
 	{
-		super.update(elapsed);
-
-		cataMove.inputAllow = true;
-		for (cata in stringCount) {
-			if (!cata.isOpend) continue;
-			else {
-				if (OptionsState.instance.mouseEvent.overlaps(cata.bg)){
-					cataMove.inputAllow = false;
-					break;
-				}
-			}
+		final pointerOverToolbar = mouseEvent.overlaps(specBG) || mouseEvent.overlaps(downBG);
+		final startsScroll = FlxG.mouse.justPressed || FlxG.mouse.wheel != 0;
+		var hoveredDropdown:StringSelect = null;
+		if (startsScroll && !pointerOverToolbar)
+		{
+			for (select in stringCount)
+				if (select.isOpend && select.allowUpdate && select.follow.follow.visible && mouseEvent.overlaps(select.bg))
+					hoveredDropdown = select;
 		}
+		for (select in stringCount)
+			select.updateScrollInput(!pointerOverToolbar, !startsScroll || hoveredDropdown == select);
+		cataMove.inputAllow = !startsScroll || (!pointerOverToolbar && hoveredDropdown == null);
+		naviMove.inputAllow = !startsScroll || !mouseEvent.overlaps(backButton);
+
+		super.update(elapsed);
 
 		if (controls.BACK)
 		{
@@ -221,25 +224,6 @@ class OptionsState extends MusicBeatState
 			}
 			else
 				backMenu();
-		}
-	}
-
-	private function updateCataVisibility():Void
-	{
-		var cam = FlxG.camera;
-		var l = cam.scroll.x;
-		var t = cam.scroll.y;
-		var r = l + cam.width;
-		var b = t + cam.height;
-		for (cata in cataGroup)
-		{
-			var cl = cata.x;
-			var ct = cata.y;
-			var cr = cl + cata.bg.width;
-			var cb = ct + cata.bg.realHeight;
-			var inView = (cr > l && cl < r && cb > t && ct < b);
-			cata.visible = inView;
-			cata.active = inView;
 		}
 	}
 
@@ -320,32 +304,76 @@ class OptionsState extends MusicBeatState
 	}
 
 	static public var cataPosiData:Float = 100;
-	public function cataMoveEvent(){
-		for (i in 0...cataGroup.length) {
-			if (i == 0) cataGroup[i].y = cataPosiData;
-			else cataGroup[i].y = cataGroup[i - 1].y + cataGroup[i - 1].bg.realHeight + FlxG.width * (0.8 / 40);
+	var selectedCategory:OptionCata;
+	var lastCategoryScroll:Float = Math.NaN;
+	var lastViewportX:Float = Math.NaN;
+	var lastViewportY:Float = Math.NaN;
+	var lastViewportWidth:Float = Math.NaN;
+	var lastViewportHeight:Float = Math.NaN;
+	final lastCategoryHeights:Array<Float> = [];
+
+	public function cataMoveEvent():Void
+	{
+		final camera = FlxG.camera;
+		final left = camera.scroll.x;
+		final top = camera.scroll.y;
+		final width = camera.width;
+		final height = camera.height;
+		if (cataPosiData == lastCategoryScroll && left == lastViewportX && top == lastViewportY
+			&& width == lastViewportWidth && height == lastViewportHeight && !categoryHeightsChanged())
+			return;
+
+		lastCategoryScroll = cataPosiData;
+		lastViewportX = left;
+		lastViewportY = top;
+		lastViewportWidth = width;
+		lastViewportHeight = height;
+		lastCategoryHeights.resize(cataGroup.length);
+
+		final gap = FlxG.width * (0.8 / 40);
+		var nextY = cataPosiData;
+		var selected:OptionCata = null;
+		for (index => category in cataGroup)
+		{
+			final categoryHeight = category.bg.realHeight;
+			lastCategoryHeights[index] = categoryHeight;
+			if (category.y != nextY)
+				category.y = nextY;
+			final inView = category.x + category.bg.width > left && category.x < left + width
+				&& nextY + categoryHeight > top && nextY < top + height;
+			category.visible = category.active = inView;
+			if (selected == null && category.checkPoint())
+				selected = category;
+			nextY += categoryHeight + gap;
 		}
-		updateCataVisibility();
-		updateCurrentCategoryIndicator();
+		updateCurrentCategoryIndicator(selected);
 	}
 
-	private function updateCurrentCategoryIndicator():Void
+	function categoryHeightsChanged():Bool
 	{
-		var selected:OptionCata = null;
-		for (cata in cataGroup)
-		{
-			if (cata.checkPoint())
-			{
-				selected = cata;
-				break;
-			}
-		}
+		if (lastCategoryHeights.length != cataGroup.length)
+			return true;
+		for (index => category in cataGroup)
+			if (lastCategoryHeights[index] != category.bg.realHeight)
+				return true;
+		return false;
+	}
 
-		for (navi in naviGroup)
+	function updateCurrentCategoryIndicator(category:OptionCata):Void
+	{
+		if (selectedCategory == category)
+			return;
+		if (selectedCategory != null)
 		{
-			navi.cataChoose = selected != null && selected.follow == navi;
-			for (member in navi.parent)
-				member.cataChoose = selected != null && selected.mem == member;
+			selectedCategory.mem.cataChoose = false;
+			if (category == null || selectedCategory.follow != category.follow)
+				selectedCategory.follow.cataChoose = false;
+		}
+		selectedCategory = category;
+		if (category != null)
+		{
+			category.follow.cataChoose = true;
+			category.mem.cataChoose = true;
 		}
 	}
 
@@ -372,7 +400,10 @@ class OptionsState extends MusicBeatState
 	static public var naviPosiData:Float = 0;
 	public function naviMoveEvent(){
 		for (i in 0...naviGroup.length) {
-			naviGroup[i].y = naviPosiData + i * FlxG.height * 0.1 + naviGroup[i].offsetY;
+			final navi = naviGroup[i];
+			final nextY = naviPosiData + i * FlxG.height * 0.1 + navi.offsetY;
+			if (navi.y != nextY)
+				navi.y = nextY;
 		}
 	}
 

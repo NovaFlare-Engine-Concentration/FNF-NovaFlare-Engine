@@ -54,14 +54,15 @@ class PsychUIRadioGroup extends FlxSpriteGroup
 	{
 		super.update(elapsed);
 
-		_hitbox.x = x;
-		_hitbox.y = y;
-		_hitbox.width = width;
-		_hitbox.height = height;
-		if (maxItems > 0 && maxItems < labels.length && FlxG.mouse.wheel != 0 && FlxG.mouse.overlaps(_hitbox, camera))
+		final wheel = FlxG.mouse.wheel;
+		if (wheel != 0 && maxItems > 0 && maxItems < labels.length)
 		{
-			curScroll -= FlxG.mouse.wheel;
-			// trace('just scrolled: ' + FlxG.mouse.wheel);
+			_hitbox.x = x;
+			_hitbox.y = y;
+			_hitbox.width = width;
+			_hitbox.height = height;
+			if (FlxG.mouse.overlaps(_hitbox, camera))
+				curScroll -= wheel;
 		}
 
 		var baseY:Float = y + radios.length * space;
@@ -162,7 +163,7 @@ class PsychUIRadioGroup extends FlxSpriteGroup
 		}
 		if (curScroll != lastScroll)
 		{
-			checked += (lastScroll - curScroll);
+			@:bypassAccessor checked = checked + lastScroll - curScroll;
 			updateRadioItems();
 		}
 		return curScroll;
@@ -178,10 +179,13 @@ class PsychUIRadioGroup extends FlxSpriteGroup
 	function set_checked(v:Int)
 	{
 		checked = Std.int(Math.max(-1, Math.min(radios.length - 1, v)));
+		@:bypassAccessor checkedRadio = null;
 		for (num => radio in radios)
 		{
-			radio.checked = (num == checked);
-			if (num == checked)
+			final isChecked = num == checked;
+			if (radio.checked != isChecked)
+				radio.checked = isChecked;
+			if (isChecked)
 				@:bypassAccessor checkedRadio = radio;
 		}
 		return checked;
@@ -190,23 +194,16 @@ class PsychUIRadioGroup extends FlxSpriteGroup
 	function set_labels(v:Array<String>)
 	{
 		labels = v;
-		updateRadioItems();
+		final previousScroll = curScroll;
 		set_curScroll(curScroll);
+		if (curScroll == previousScroll)
+			updateRadioItems();
 		return labels;
 	}
 
 	function set_checkedRadio(v:PsychUIRadioItem)
 	{
-		checkedRadio = null;
-		for (num => radio in radios)
-		{
-			radio.checked = (v == radio);
-			if (v == radio)
-			{
-				checkedRadio = radio;
-				@:bypassAccessor checked = num;
-			}
-		}
+		checked = radios.indexOf(v);
 		return checkedRadio;
 	}
 
@@ -236,46 +233,28 @@ class PsychUIRadioGroup extends FlxSpriteGroup
 	function set_maxItems(v:Int)
 	{
 		maxItems = v;
+		final previousScroll = curScroll;
 		set_curScroll(curScroll);
-
-		updateRadioItems();
+		if (curScroll == previousScroll)
+			updateRadioItems();
 		return maxItems;
 	}
 
 	public function updateRadioItems()
 	{
-		if (maxItems > 0)
-		{
-			for (radio in radios)
-				radio.kill();
-
-			radios = [];
-			for (i in 0...maxItems)
-			{
-				var rad = _addNewRadio();
-				if (i >= labels.length)
-					rad.visible = rad.active = false;
-			}
-		}
-		else
-		{
-			while (radios.length > labels.length)
-			{
-				// kill extra radios
-				radios[radios.length - 1].kill();
-				radios.pop();
-			}
-			while (radios.length < labels.length)
-			{
-				// recycle radios to fit number
-				_addNewRadio();
-			}
-		}
+		final rowCount = maxItems > 0 ? maxItems : labels.length;
+		while (radios.length > rowCount)
+			radios.pop().kill();
+		while (radios.length < rowCount)
+			_addNewRadio();
 
 		for (num => radio in radios)
 		{
-			radio.visible = radio.active = (num < labels.length || labels.length > maxItems);
-			radio.label = labels[num + curScroll] != null ? labels[num + curScroll] : '';
+			final labelIndex = num + curScroll;
+			radio.visible = radio.active = labelIndex < labels.length;
+			final label = labels[labelIndex] ?? '';
+			if (radio.label != label)
+				radio.label = label;
 			if (!stackHorizontal)
 			{
 				radio.x = x;
@@ -287,6 +266,7 @@ class PsychUIRadioGroup extends FlxSpriteGroup
 				radio.y = y;
 			}
 		}
+		set_checked(checked);
 	}
 
 	override function set_cameras(v:Array<FlxCamera>)

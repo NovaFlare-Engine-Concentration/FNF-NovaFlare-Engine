@@ -8,6 +8,7 @@ class MouseMove extends FlxBasic
     static inline final DRAG_VELOCITY_SMOOTH_MS = 32.0;
     static inline final DRAG_RELEASE_HOLD_MS = 32.0;
     static inline final DRAG_STOP_MS = 90.0;
+    static inline final SETTLE_DISTANCE = 0.1;
 
     public var allowUpdate:Bool = true;
     public var enableMouseWheel:Bool = true;
@@ -41,9 +42,8 @@ class MouseMove extends FlxBasic
     public var state:String = 'stop';
     
     // 物理参数
-    private var dragSensitivity:Float = 1.0;   // 拖动灵敏度
+    public var dragSensitivity:Float = 1.0;
     private var inertiaDecay:Float = -Math.log(0.9) * 60;
-    private var minVelocity:Float = 0.001;       // 最小速度阈值
     private var springStrength:Float = 25.0;
     private var releaseBoost:Float = 1.1;
 
@@ -72,8 +72,7 @@ class MouseMove extends FlxBasic
     private var allowLerp:Bool = false;
     private var requestedTarget:Float = 0;
     private var _pendingDragDelta:Float = 0;
-    public var dragStartDelayMs:Int = 100;
-    public var dragStartDistance:Float = 10;
+    public var dragStartDistance:Float = MouseEvent.DRAG_THRESHOLD;
     private var _dragPending:Bool = false;
     private var _dragPendingTick:Int = 0;
     private var _dragPendingY:Float = 0;
@@ -94,10 +93,16 @@ class MouseMove extends FlxBasic
             return;
         }
 
-        var now = FlxG.game.ticks;
-        var mouseY = mouse.y;
-        var inBounds = mouse.x > mouseLimit[0][0] && mouse.x < mouseLimit[0][1] && mouseY > mouseLimit[1][0] && mouseY < mouseLimit[1][1];
-        if (mouse.justPressed) {
+        final justPressed = mouse.justPressed;
+        final wheel = enableMouseWheel ? mouse.wheel : 0;
+        if (!justPressed && wheel == 0 && !_dragPending && !isDragging) return;
+
+        final now = FlxG.game.ticks;
+        final mouseY = mouse.y;
+        final inBounds = (justPressed || wheel != 0) && mouseLimit.length >= 2
+            && mouse.x > mouseLimit[0][0] && mouse.x < mouseLimit[0][1]
+            && mouseY > mouseLimit[1][0] && mouseY < mouseLimit[1][1];
+        if (justPressed) {
             cancelDrag();
             if (inBounds) {
                 _dragPending = true;
@@ -106,18 +111,15 @@ class MouseMove extends FlxBasic
             }
         }
 
-        if (enableMouseWheel && inBounds && mouse.wheel != 0) {
+        if (wheel != 0 && inBounds) {
             cancelDrag();
-            velocity += mouse.wheel * mouseWheelSensitivity;
+            velocity += wheel * mouseWheelSensitivity;
             cancelMoveTo();
             return;
         }
 
-        if (_dragPending && (mouse.pressed || mouse.justReleased)) {
-            var passedDistance = Math.abs(mouseY - _dragPendingY) >= dragStartDistance;
-            var passedDelay = mouse.pressed && now - _dragPendingTick >= dragStartDelayMs;
-            if (passedDistance || passedDelay) startDrag();
-        }
+        if (_dragPending && (mouse.pressed || mouse.justReleased) && Math.abs(mouseY - _dragPendingY) >= dragStartDistance)
+            startDrag();
         if (isDragging && (mouse.pressed || mouse.justReleased)) updateDrag(mouseY, now);
         if (mouse.justReleased) {
             _dragPending = false;
@@ -138,12 +140,13 @@ class MouseMove extends FlxBasic
             _pendingDragDelta = 0;
         }
 
-        if (!isDragging && Math.abs(velocity) > minVelocity) {
+        if (!isDragging && velocity != 0) {
             applyInertia(elapsed);
         }
 
         if (allowLerp) {
-            if (Math.abs(target - requestedTarget) < 0.1) {
+            requestedTarget = clampTarget(requestedTarget);
+            if (Math.abs(target - requestedTarget) < SETTLE_DISTANCE) {
                 target = requestedTarget;
                 cancelMoveTo();
             } else {
@@ -151,9 +154,11 @@ class MouseMove extends FlxBasic
             }
         }
 
-        if(!infScroll) {
-            if (target < moveLimit[0]) target = FlxMath.lerp(moveLimit[0], target, Math.exp(-elapsed * lerpSmooth * 2));
-            if (target > moveLimit[1]) target = FlxMath.lerp(moveLimit[1], target, Math.exp(-elapsed * lerpSmooth * 2));
+        final boundary = clampTarget(target);
+        if (boundary != target) {
+            target = Math.abs(target - boundary) < SETTLE_DISTANCE
+                ? boundary
+                : FlxMath.lerp(boundary, target, Math.exp(-elapsed * lerpSmooth * 2));
         }
 
         var previousState:String = state;
@@ -229,13 +234,14 @@ class MouseMove extends FlxBasic
     }
 
     private function set_tweenData(value:Float):Float {
-        if (value == requestedTarget && (allowLerp || moveTween != null)) return value;
+        final destination = clampTarget(value);
+        if (destination == requestedTarget && (allowLerp || moveTween != null)) return value;
         cancelMoveTo();
-        requestedTarget = value;
+        requestedTarget = destination;
         velocity = 0;
-        if (target == value) return value;
+        if (target == destination) return value;
         if (useLerp) allowLerp = true;
-        else moveTween = FlxTween.num(target, value, tweenTime, {
+        else moveTween = FlxTween.num(target, destination, tweenTime, {
             ease: CoolUtil.getTweenEaseByString(tweenType),
             onComplete: _ -> moveTween = null
         }, position -> target = position);
@@ -243,6 +249,19 @@ class MouseMove extends FlxBasic
     }
 
     private var moveTween:FlxTween;
+
+    public function resetTo(position:Float):Void {
+        cancelDrag();
+        cancelMoveTo();
+        _pendingDragDelta = 0;
+        velocity = 0;
+        target = clampTarget(position);
+    }
+
+    inline function clampTarget(position:Float):Float {
+        return infScroll ? position : FlxMath.bound(position, moveLimit[0], moveLimit[1]);
+    }
+
     private function cancelMoveTo():Void {
         allowLerp = false;
         requestedTarget = 0;
@@ -269,6 +288,6 @@ class MouseMove extends FlxBasic
             distance += correction * elapsed;
         }
         target += distance;
-        if (Math.abs(velocity) < minVelocity) velocity = 0;
+        if (Math.abs(velocity) < SETTLE_DISTANCE * inertiaDecay) velocity = 0;
     }
 }

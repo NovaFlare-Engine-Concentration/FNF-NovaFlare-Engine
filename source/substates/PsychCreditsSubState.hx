@@ -5,6 +5,8 @@ import general.objects.AttachedSprite;
 class PsychCreditsSubState extends MusicBeatSubstate
 {
 	var curSelected:Int = -1;
+	var selectedEntry:Int = 0;
+	final selectableEntries:Array<Int> = [];
 
 	private var grpOptions:FlxTypedGroup<Alphabet>;
 	private var iconArray:Array<AttachedSprite> = [];
@@ -52,6 +54,7 @@ class PsychCreditsSubState extends MusicBeatSubstate
 
 			if (isSelectable)
 			{
+				selectableEntries.push(i);
 				var str:String = 'credits/missing_icon';
 				if (creditsStuff[i][1] != null && creditsStuff[i][1].length > 0)
 				{
@@ -94,9 +97,12 @@ class PsychCreditsSubState extends MusicBeatSubstate
 		descBox.sprTracker = descText;
 		add(descText);
 
-		bg.color = CoolUtil.colorFromString(creditsStuff[curSelected][4]);
-		intendedColor = bg.color;
-		changeSelection();
+		if (curSelected >= 0)
+		{
+			bg.color = CoolUtil.colorFromString(creditsStuff[curSelected][4]);
+			intendedColor = bg.color;
+			changeSelection();
+		}
 
 		var back = new GeneralBack(0, 0, 250, 75, Language.get('back', 'main'), 0x53b7ff, function() close());
 		back.y = FlxG.height - 75;
@@ -118,15 +124,13 @@ class PsychCreditsSubState extends MusicBeatSubstate
 			FlxG.sound.music.volume += 0.5 * FlxG.elapsed;
 		}
 
-		if (FlxG.mouse.wheel != 0)
-		{
-			changeSelection(-FlxG.mouse.wheel);
-		}
-
 		if (!quitting)
 		{
-			if (creditsStuff.length > 1)
+			if (selectableEntries.length > 1)
 			{
+				if (FlxG.mouse.wheel != 0)
+					changeSelection(-FlxG.mouse.wheel);
+
 				var shiftMult:Int = 1;
 				if (FlxG.keys.pressed.SHIFT || virtualPad.buttonC.pressed)
 					shiftMult = 3;
@@ -158,9 +162,11 @@ class PsychCreditsSubState extends MusicBeatSubstate
 				}
 			}
 
-			if ((controls.ACCEPT && (creditsStuff[curSelected][3] != null || creditsStuff[curSelected][3].length > 4)))
+			if (controls.ACCEPT && curSelected >= 0)
 			{
-				CoolUtil.browserLoad(creditsStuff[curSelected][3]);
+				final link = creditsStuff[curSelected][3];
+				if (link != null && link.length > 4)
+					CoolUtil.browserLoad(link);
 			}
 			if (controls.BACK)
 			{
@@ -168,22 +174,13 @@ class PsychCreditsSubState extends MusicBeatSubstate
 			}
 		}
 
+		final decay = Math.exp(-elapsed * 12);
 		for (item in grpOptions.members)
 		{
-			if (!item.bold)
-			{
-				var lerpVal:Float = Math.exp(-elapsed * 12);
-				if (item.targetY == 0)
-				{
-					var lastX:Float = item.x;
-					item.screenCenter(X);
-					item.x = FlxMath.lerp(item.x - 70, lastX, lerpVal);
-				}
-				else
-				{
-					item.x = FlxMath.lerp(200 + -40 * Math.abs(item.targetY), item.x, lerpVal);
-				}
-			}
+			if (item.bold) continue;
+			final targetX = item.targetY == 0 ? (FlxG.width - item.width) * 0.5 - 70 : 200 - 40 * Math.abs(item.targetY);
+			if (item.x != targetX)
+				item.x = Math.abs(item.x - targetX) < 0.1 ? targetX : FlxMath.lerp(targetX, item.x, decay);
 		}
 		super.update(elapsed);
 	}
@@ -192,16 +189,13 @@ class PsychCreditsSubState extends MusicBeatSubstate
 
 	function changeSelection(change:Int = 0)
 	{
+		final count = selectableEntries.length;
+		if (count == 0) return;
+		final nextEntry = (selectedEntry + change % count + count) % count;
+		if (change != 0 && nextEntry == selectedEntry) return;
+		selectedEntry = nextEntry;
+		curSelected = selectableEntries[selectedEntry];
 		FlxG.sound.play(Paths.sound('scrollMenu'), 0.4);
-		do
-		{
-			curSelected += change;
-			if (curSelected < 0)
-				curSelected = creditsStuff.length - 1;
-			if (curSelected >= creditsStuff.length)
-				curSelected = 0;
-		}
-		while (unselectableCheck(curSelected));
 
 		var newColor:FlxColor = CoolUtil.colorFromString(creditsStuff[curSelected][4]);
 		// trace('The BG color is: $newColor');
@@ -220,21 +214,12 @@ class PsychCreditsSubState extends MusicBeatSubstate
 			});
 		}
 
-		var bullShit:Int = 0;
-
-		for (item in grpOptions.members)
+		for (index in 0...grpOptions.length)
 		{
-			item.targetY = bullShit - curSelected;
-			bullShit++;
-
-			if (!unselectableCheck(bullShit - 1))
-			{
-				item.alpha = 0.6;
-				if (item.targetY == 0)
-				{
-					item.alpha = 1;
-				}
-			}
+			final item = grpOptions.members[index];
+			item.targetY = index - curSelected;
+			if (!unselectableCheck(index))
+				item.alpha = item.targetY == 0 ? 1 : 0.6;
 		}
 
 		descText.text = creditsStuff[curSelected][2];

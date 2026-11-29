@@ -373,8 +373,6 @@ class MainMenuState extends MusicBeatState
 			FlxG.sound.music.volume += 0.5 * FlxG.elapsed;
 		}
 
-		FlxG.camera.followLerp = FlxMath.bound(elapsed * 9 / (FlxG.updateFramerate / 60), 0, 1);
-
 		if (FlxG.mouse.justPressed)
 			usingMouse = true;
 
@@ -419,51 +417,7 @@ class MainMenuState extends MusicBeatState
 				});
 			}
 
-			if (menuItems != null) menuItems.forEach(function(spr:FlxSprite)
-			{
-				if (usingMouse && canClick)
-				{
-					if (!FlxG.mouse.overlaps(spr))
-					{
-						if (FlxG.mouse.pressed #if mobile && !FlxG.mouse.overlaps(virtualPad.buttonA) #end)
-						{
-							spr.animation.play('idle');
-						}
-						if (FlxG.mouse.justReleased #if mobile && !FlxG.mouse.overlaps(virtualPad.buttonA) #end)
-						{
-							spr.animation.play('idle');
-						} // work better for use virtual pad
-					}
-					if (FlxG.mouse.overlaps(spr))
-					{
-						if (FlxG.mouse.justPressed)
-						{
-							if (spr.animation.curAnim.name == 'selected')
-								selectSomething();
-							else
-								spr.animation.play('idle');
-						}
-						curSelected = spr.ID;
-
-						if (spr.animation.curAnim.name == 'idle')
-						{
-							FlxG.sound.play(Paths.sound('scrollMenu'));
-							spr.animation.play('selected');
-						}
-
-						menuItems.forEach(function(spr:FlxSprite)
-						{
-							if (spr.ID != curSelected)
-							{
-								spr.animation.play('idle');
-								spr.centerOffsets();
-							}
-						});
-					}
-					if (saveCurSelected != curSelected)
-						checkChoose();
-				}
-			});
+			updatePointerSelection();
 
 			if (controls.BACK)
 			{
@@ -607,6 +561,38 @@ class MainMenuState extends MusicBeatState
 				}
 			}
 		});
+	}
+
+	function updatePointerSelection():Void
+	{
+		if (menuItems == null || !usingMouse || !canClick) return;
+
+		final mouse = FlxG.mouse;
+		final resetUnhovered = (mouse.pressed || mouse.justReleased) #if mobile && !mouse.overlaps(virtualPad.buttonA) #end;
+		var hovered:FlxSprite = null;
+		for (item in menuItems.members)
+		{
+			if (item == null) continue;
+			if (mouse.overlaps(item))
+				hovered = item;
+			else if (resetUnhovered && item.animation.curAnim.name != 'idle')
+				item.animation.play('idle');
+		}
+		if (hovered == null) return;
+
+		curSelected = hovered.ID;
+		if (mouse.justPressed && hovered.animation.curAnim.name == 'selected')
+		{
+			selectSomething();
+			return;
+		}
+		if (hovered.animation.curAnim.name == 'idle')
+		{
+			FlxG.sound.play(Paths.sound('scrollMenu'));
+			hovered.animation.play('selected');
+		}
+		if (saveCurSelected != curSelected)
+			checkChoose();
 	}
 
 	function checkChoose()

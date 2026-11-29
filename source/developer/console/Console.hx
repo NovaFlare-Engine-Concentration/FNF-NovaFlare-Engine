@@ -7,9 +7,11 @@ import haxe.Timer;
 import lime.system.Clipboard;
 import openfl.Lib;
 import openfl.display.Sprite;
+import openfl.display.Stage;
 import openfl.events.Event;
 import openfl.events.KeyboardEvent;
 import openfl.events.MouseEvent;
+import openfl.geom.Point;
 import openfl.geom.Rectangle;
 import openfl.text.TextField;
 import openfl.text.TextFormat;
@@ -62,6 +64,7 @@ class Console extends Sprite {
 	private var statusLabel:TextField;
 	private var scrollTrack:Sprite;
 	private var scrollThumb:Sprite;
+	private var eventStage:Stage;
 	private var resizeHandle:Sprite;
 
 	private var pauseButton:ConsoleButton;
@@ -91,6 +94,7 @@ class Console extends Sprite {
 	private var resizeStartHeight:Float = 0;
 	private var scrollDragStartY:Float = 0;
 	private var scrollDragStartV:Int = 1;
+	private var scrollThumbHeight:Float = -1;
 	private var needsRender:Bool = true;
 	private var lastRenderTime:Float = 0;
 	private var statusOverride:String = "";
@@ -154,7 +158,10 @@ class Console extends Sprite {
 	}
 
 	public static function hide():Void {
-		if (_consoleInstance != null) _consoleInstance.visible = false;
+		if (_consoleInstance != null) {
+			_consoleInstance.cancelPointerInteraction();
+			_consoleInstance.visible = false;
+		}
 		ConsoleToggleButton.show();
 	}
 
@@ -323,6 +330,7 @@ class Console extends Sprite {
 		output.multiline = true;
 		output.wordWrap = true;
 		output.selectable = true;
+		output.mouseWheelEnabled = false;
 		output.background = true;
 		output.backgroundColor = 0x0B1015;
 		output.border = true;
@@ -332,12 +340,14 @@ class Console extends Sprite {
 
 		scrollTrack = new Sprite();
 		scrollTrack.addEventListener(MouseEvent.MOUSE_DOWN, onScrollTrackDown);
+		scrollTrack.addEventListener(MouseEvent.MOUSE_WHEEL, onOutputWheel);
 		addChild(scrollTrack);
 
 		scrollThumb = new Sprite();
 		scrollThumb.buttonMode = true;
 		scrollThumb.useHandCursor = true;
 		scrollThumb.addEventListener(MouseEvent.MOUSE_DOWN, startScrollDrag);
+		scrollThumb.addEventListener(MouseEvent.MOUSE_WHEEL, onOutputWheel);
 		scrollThumb.addEventListener(MouseEvent.MOUSE_OVER, function(_) Mouse.cursor = MouseCursor.HAND);
 		scrollThumb.addEventListener(MouseEvent.MOUSE_OUT, function(_) if (!isDraggingScroll) Mouse.cursor = MouseCursor.AUTO);
 		addChild(scrollThumb);
@@ -366,24 +376,41 @@ class Console extends Sprite {
 	}
 
 	private function onAddedToStage(_:Event):Void {
-		stage.addEventListener(Event.RESIZE, onStageResize);
-		stage.addEventListener(KeyboardEvent.KEY_DOWN, onKeyDown);
+		eventStage = stage;
+		eventStage.addEventListener(Event.RESIZE, onStageResize);
+		eventStage.addEventListener(Event.DEACTIVATE, onPointerInterrupted);
+		eventStage.addEventListener(Event.MOUSE_LEAVE, onPointerInterrupted);
+		eventStage.addEventListener(KeyboardEvent.KEY_DOWN, onKeyDown);
 		addEventListener(Event.ENTER_FRAME, onEnterFrame);
 		onStageResize(null);
 	}
 
 	private function onRemovedFromStage(_:Event):Void {
-		if (stage != null) {
-			stage.removeEventListener(Event.RESIZE, onStageResize);
-			stage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyDown);
-			stage.removeEventListener(MouseEvent.MOUSE_MOVE, dragWindow);
-			stage.removeEventListener(MouseEvent.MOUSE_UP, stopDragWindow);
-			stage.removeEventListener(MouseEvent.MOUSE_MOVE, resizeWindow);
-			stage.removeEventListener(MouseEvent.MOUSE_UP, stopResize);
-			stage.removeEventListener(MouseEvent.MOUSE_MOVE, dragScrollThumb);
-			stage.removeEventListener(MouseEvent.MOUSE_UP, stopScrollDrag);
+		cancelPointerInteraction();
+		if (eventStage != null) {
+			eventStage.removeEventListener(Event.RESIZE, onStageResize);
+			eventStage.removeEventListener(Event.DEACTIVATE, onPointerInterrupted);
+			eventStage.removeEventListener(Event.MOUSE_LEAVE, onPointerInterrupted);
+			eventStage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyDown);
+			eventStage = null;
 		}
 		removeEventListener(Event.ENTER_FRAME, onEnterFrame);
+	}
+
+	private function onPointerInterrupted(_:Event):Void {
+		cancelPointerInteraction();
+	}
+
+	private function cancelPointerInteraction():Void {
+		if (!isDragging && !isResizing && !isDraggingScroll) return;
+		isDragging = isResizing = isDraggingScroll = false;
+		if (eventStage != null) {
+			eventStage.removeEventListener(MouseEvent.MOUSE_MOVE, dragWindow);
+			eventStage.removeEventListener(MouseEvent.MOUSE_MOVE, resizeWindow);
+			eventStage.removeEventListener(MouseEvent.MOUSE_MOVE, dragScrollThumb);
+			eventStage.removeEventListener(MouseEvent.MOUSE_UP, stopPointerInteraction);
+		}
+		Mouse.cursor = MouseCursor.AUTO;
 	}
 
 	private function onEnterFrame(_:Event):Void {
@@ -633,6 +660,8 @@ class Console extends Sprite {
 		scrollThumb.visible = maxScroll > 1 && thumbH > 0;
 		scrollThumb.x = scrollTrack.x;
 		scrollThumb.y = thumbY;
+		if (thumbH == scrollThumbHeight) return;
+		scrollThumbHeight = thumbH;
 		scrollThumb.graphics.clear();
 		scrollThumb.graphics.beginFill(0x6F879C, 0.88);
 		scrollThumb.graphics.drawRoundRect(0, 0, SCROLLBAR_WIDTH, thumbH, 5, 5);
@@ -696,59 +725,59 @@ class Console extends Sprite {
 	}
 
 	private function onOutputWheel(event:MouseEvent):Void {
-		if (output.maxScrollV <= 1) return;
-		output.scrollV = clampInt(output.scrollV - event.delta * 3, 1, output.maxScrollV);
-		autoScroll = output.scrollV >= output.maxScrollV;
-		layoutToolbar();
-		updateScrollBar();
-		updateStatus();
+		if (output.maxScrollV > 1) applyScrollPosition(output.scrollV - event.delta * 3);
 		event.stopPropagation();
 	}
 
 	private function onScrollTrackDown(event:MouseEvent):Void {
 		if (output.maxScrollV <= 1) return;
-		var localY = event.stageY - scrollTrack.localToGlobal(new openfl.geom.Point()).y;
-		var thumbCenter = scrollThumb.y - scrollTrack.y + scrollThumb.height / 2;
-		if (localY < thumbCenter) output.scrollV = output.scrollV - 8 < 1 ? 1 : output.scrollV - 8;
-		else output.scrollV = output.scrollV + 8 > output.maxScrollV ? output.maxScrollV : output.scrollV + 8;
-		autoScroll = output.scrollV >= output.maxScrollV;
-		updateScrollBar();
-		updateStatus();
+		var thumbCenter = scrollThumb.y - scrollTrack.y + scrollThumbHeight / 2;
+		applyScrollPosition(output.scrollV + (scrollTrackY(event) < thumbCenter ? -8 : 8));
 	}
 
 	private function startScrollDrag(event:MouseEvent):Void {
+		cancelPointerInteraction();
 		isDraggingScroll = true;
-		scrollDragStartY = event.stageY;
+		scrollDragStartY = scrollTrackY(event);
 		scrollDragStartV = output.scrollV;
 		stage.addEventListener(MouseEvent.MOUSE_MOVE, dragScrollThumb);
-		stage.addEventListener(MouseEvent.MOUSE_UP, stopScrollDrag);
+		stage.addEventListener(MouseEvent.MOUSE_UP, stopPointerInteraction);
 		event.stopPropagation();
 	}
 
 	private function dragScrollThumb(event:MouseEvent):Void {
 		if (!isDraggingScroll || output.maxScrollV <= 1) return;
-		var available = Math.max(1, scrollTrack.height - scrollThumb.height);
-		var scrollDelta = (event.stageY - scrollDragStartY) / available * (output.maxScrollV - 1);
-		output.scrollV = clampInt(scrollDragStartV + Math.round(scrollDelta), 1, output.maxScrollV);
-		autoScroll = output.scrollV >= output.maxScrollV;
-		updateScrollBar();
-		updateStatus();
+		var travel = Math.max(1, output.height - scrollThumbHeight);
+		var scrollDelta = (scrollTrackY(event) - scrollDragStartY) / travel * (output.maxScrollV - 1);
+		applyScrollPosition(scrollDragStartV + Math.round(scrollDelta));
 	}
 
-	private function stopScrollDrag(event:MouseEvent):Void {
-		isDraggingScroll = false;
-		stage.removeEventListener(MouseEvent.MOUSE_MOVE, dragScrollThumb);
-		stage.removeEventListener(MouseEvent.MOUSE_UP, stopScrollDrag);
-		Mouse.cursor = MouseCursor.AUTO;
+	private function scrollTrackY(event:MouseEvent):Float {
+		return scrollTrack.globalToLocal(new Point(event.stageX, event.stageY)).y;
+	}
+
+	private function applyScrollPosition(line:Int):Void {
+		var target = clampInt(line, 1, output.maxScrollV);
+		if (target != output.scrollV) {
+			output.scrollV = target;
+			updateScrollBar();
+		}
+		autoScroll = output.scrollV >= output.maxScrollV;
+		autoButton.setActive(autoScroll);
+	}
+
+	private function stopPointerInteraction(event:MouseEvent):Void {
+		cancelPointerInteraction();
 		event.stopPropagation();
 	}
 
 	private function startDragWindow(event:MouseEvent):Void {
+		cancelPointerInteraction();
 		isDragging = true;
 		dragOffsetX = event.stageX - x;
 		dragOffsetY = event.stageY - y;
 		stage.addEventListener(MouseEvent.MOUSE_MOVE, dragWindow);
-		stage.addEventListener(MouseEvent.MOUSE_UP, stopDragWindow);
+		stage.addEventListener(MouseEvent.MOUSE_UP, stopPointerInteraction);
 		event.stopPropagation();
 	}
 
@@ -759,22 +788,16 @@ class Console extends Sprite {
 		clampToStage();
 	}
 
-	private function stopDragWindow(event:MouseEvent):Void {
-		isDragging = false;
-		stage.removeEventListener(MouseEvent.MOUSE_MOVE, dragWindow);
-		stage.removeEventListener(MouseEvent.MOUSE_UP, stopDragWindow);
-		event.stopPropagation();
-	}
-
 	private function startResize(event:MouseEvent):Void {
 		if (isMaximized) return;
+		cancelPointerInteraction();
 		isResizing = true;
 		resizeStartX = event.stageX;
 		resizeStartY = event.stageY;
 		resizeStartWidth = currentWidth;
 		resizeStartHeight = currentHeight;
 		stage.addEventListener(MouseEvent.MOUSE_MOVE, resizeWindow);
-		stage.addEventListener(MouseEvent.MOUSE_UP, stopResize);
+		stage.addEventListener(MouseEvent.MOUSE_UP, stopPointerInteraction);
 		event.stopPropagation();
 	}
 
@@ -782,19 +805,14 @@ class Console extends Sprite {
 		if (!isResizing) return;
 		var maxW = Math.max(MIN_WIDTH, (stageWidth() - x - 8) / scaleX);
 		var maxH = Math.max(MIN_HEIGHT, (stageHeight() - y - 8) / scaleY);
-		currentWidth = Math.max(MIN_WIDTH, Math.min(maxW, resizeStartWidth + (event.stageX - resizeStartX) / scaleX));
-		currentHeight = Math.max(MIN_HEIGHT, Math.min(maxH, resizeStartHeight + (event.stageY - resizeStartY) / scaleY));
+		var width = Math.max(MIN_WIDTH, Math.min(maxW, resizeStartWidth + (event.stageX - resizeStartX) / scaleX));
+		var height = Math.max(MIN_HEIGHT, Math.min(maxH, resizeStartHeight + (event.stageY - resizeStartY) / scaleY));
+		if (width == currentWidth && height == currentHeight) return;
+		currentWidth = width;
+		currentHeight = height;
 		normalBounds.setTo(x, y, currentWidth, currentHeight);
 		redraw();
 		needsRender = true;
-	}
-
-	private function stopResize(event:MouseEvent):Void {
-		isResizing = false;
-		stage.removeEventListener(MouseEvent.MOUSE_MOVE, resizeWindow);
-		stage.removeEventListener(MouseEvent.MOUSE_UP, stopResize);
-		Mouse.cursor = MouseCursor.AUTO;
-		event.stopPropagation();
 	}
 
 	private function toggleMaximize():Void {
@@ -827,6 +845,7 @@ class Console extends Sprite {
 	}
 
 	private function onStageResize(_:Event):Void {
+		cancelPointerInteraction();
 		if (isMaximized) {
 			fillStage();
 			return;

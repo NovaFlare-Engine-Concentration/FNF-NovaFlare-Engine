@@ -21,7 +21,13 @@ class StringSelect extends FlxSpriteGroup
     public var posiData:Float = 0;
     var optionMove:MouseMove;
 
-    public var isOpend:Bool = false;
+    public var isOpend(default, set):Bool = false;
+
+    var inputAllowed:Bool = true;
+    var layoutY:Float = Math.NaN;
+    var layoutOffset:Float = Math.NaN;
+    var firstVisible:Int = 0;
+    var afterLastVisible:Int = 0;
 
 
     public function new(X:Float, Y:Float, width:Float, height:Float, follow:Option)
@@ -54,12 +60,12 @@ class StringSelect extends FlxSpriteGroup
             add(option);
             optionSprites.push(option);
             option.y = follow.followY + follow.innerY + mainY + i * height / 5; //初始化在state的y
+            option.visible = option.active = false;
         }
 
         // 创建滑块
         var calcWidth = width / init;
-        var calcHeight = bg.height * 5 / options.length;
-        if (calcHeight > bg.height) calcHeight = bg.height;
+        var calcHeight = options.length > 5 ? bg.height * 5 / options.length : bg.height;
         slider = new Rect(width - calcWidth, 0, calcWidth, calcHeight, calcWidth, calcWidth, 0xffffff, 0);
         add(slider);
 
@@ -71,83 +77,143 @@ class StringSelect extends FlxSpriteGroup
 								[
 									[follow.followX + follow.innerX + mainX - specX, follow.followX + follow.innerX + mainX - specX + bg.width],
 									[follow.y + mainY, follow.y + mainY + bg.height]
-								]
+								],
+                                layoutRows
 								);
+        optionMove.active = false;
+        optionMove.forceUpdateEvent = false;
 		OptionsState.instance.addMove(optionMove);
         //optionMove.mouseWheelSensitivity = 10;
     }
 
     public var allowUpdate:Bool = true;
-    override public function update(elapsed:Float):Void
+
+    override function set_visible(value:Bool):Bool
     {
-        optionMove.mouseLimit[0] = [follow.followX + follow.innerX + mainX - specX, follow.followX + follow.innerX + mainX - specX + bg.width];
-        optionMove.mouseLimit[1] = [follow.y + mainY, follow.y + mainY + bg.height];
-        super.update(elapsed);
+        final restored = exists && value && !visible;
+        final result = super.set_visible(value);
+        if (restored)
+            restoreViewportRows();
+        return result;
+    }
 
-        if (!allowUpdate) return;
+    override function set_active(value:Bool):Bool
+    {
+        final restored = exists && value && !active;
+        final result = super.set_active(value);
+        if (restored)
+            restoreViewportRows();
+        return result;
+    }
 
-        if (OptionsState.instance.mouseEvent.overlaps(OptionsState.instance.specBG) || OptionsState.instance.mouseEvent.overlaps(OptionsState.instance.downBG)) return;
-
-         for (i in 0...options.length)
+    function set_isOpend(open:Bool):Bool
+    {
+        isOpend = open;
+        if (optionMove != null)
         {
-            var option = optionSprites[i];
-            var calcHeight = bg.height / 5;
-            if (options.length < 5) calcHeight = bg.height / options.length;
-            option.y = follow.y + mainY + i * calcHeight + posiData; //初始化在state的y
+            if (!open)
+            {
+                optionMove.resetTo(posiData);
+                posiData = optionMove.target;
+            }
+            optionMove.active = open;
         }
+        return open;
+    }
 
-        var mouse = FlxG.mouse;
-
-        var startY:Float = follow.y + mainY;
-        var overY:Float  = follow.y + mainY + bg.height;
-
-        for (str in optionSprites) {
-            changeRect(str, startY, overY);
-        }
-
-        if (options.length > 5) { //对的其实我是真懒得兼容了
-            var data = posiData;
-            if (data > 0) data = 0;
-            if (data < optionMove.moveLimit[0]) data = optionMove.moveLimit[0];
-            data = Math.abs(data);
-            slider.y = follow.y + mainY + (data / Math.abs(optionMove.moveLimit[0])) * (bg.height - slider.height);
+    public function updateScrollInput(allowPointer:Bool, allowGesture:Bool):Void
+    {
+        inputAllowed = allowPointer && allowGesture;
+        optionMove.inputAllow = allowGesture && isOpend && allowUpdate && follow.follow.visible;
+        if (isOpend)
+        {
+            optionMove.mouseLimit[0][0] = bg.x;
+            optionMove.mouseLimit[0][1] = bg.x + bg.width;
+            optionMove.mouseLimit[1][0] = bg.y;
+            optionMove.mouseLimit[1][1] = bg.y + bg.height;
         }
     }
 
-    function changeRect(str:ChooseRect, startY:Float, overY:Float) { //ai真的太好用了喵 --狐月影
-        // 获取选项矩形的顶部和底部坐标（相对于父容器）
-        var optionTop = str.y;
-        var optionBottom = str.y + str.height;
+    public function containsPointer():Bool
+    {
+        return inputAllowed && OptionsState.instance.mouseEvent.overlaps(bg);
+    }
 
-        // 计算实际可见区域
-        var visibleTop = Math.max(optionTop, startY);    // 可见顶部取两者最大值
-        var visibleBottom = Math.min(optionBottom, overY); // 可见底部取两者最小值
+    override public function update(elapsed:Float):Void
+    {
+        layoutRows();
+        super.update(elapsed);
+    }
 
-        // 完全不可见的情况（在背景上方或下方）
-        if (visibleBottom <= startY || visibleTop >= overY) {
-            str.visible = false;
-            str.allowChoose = false;
+    function restoreViewportRows():Void
+    {
+        if (optionMove == null)
+            return;
+        // FlxSpriteGroup restores every child when the list or an ancestor reappears.
+        for (row in optionSprites)
+            row.allowChoose = row.active = row.visible = false;
+        firstVisible = afterLastVisible = 0;
+        layoutY = layoutOffset = Math.NaN;
+        layoutRows();
+    }
+
+    function layoutRows():Void
+    {
+        if (options.length == 0 || bg.height <= 0)
+            return;
+        final top = bg.y;
+        if (layoutY == top && layoutOffset == posiData)
+            return;
+        layoutY = top;
+        layoutOffset = posiData;
+
+        final rowHeight = bg.height / Math.min(5, options.length);
+        final first = Std.int(FlxMath.bound(Math.floor(-posiData / rowHeight), 0, options.length));
+        final afterLast = Std.int(FlxMath.bound(Math.ceil((bg.height - posiData) / rowHeight), first, options.length));
+        for (index in firstVisible...afterLastVisible)
+        {
+            if (index < first || index >= afterLast)
+            {
+                final row = optionSprites[index];
+                row.allowChoose = row.active = row.visible = false;
+            }
+        }
+        for (index in first...afterLast)
+        {
+            final row = optionSprites[index];
+            row.y = top + index * rowHeight + posiData;
+            updateRowClip(row, top, top + bg.height);
+        }
+        firstVisible = first;
+        afterLastVisible = afterLast;
+
+        final bottomLimit = optionMove.moveLimit[0];
+        final progress = bottomLimit < 0 ? FlxMath.bound(posiData / bottomLimit, 0, 1) : 0;
+        slider.y = top + progress * (bg.height - slider.height);
+    }
+
+    function updateRowClip(row:ChooseRect, top:Float, bottom:Float):Void
+    {
+        final clipTop = Math.max(row.y, top);
+        final clipBottom = Math.min(row.y + row.height, bottom);
+        final inViewport = clipBottom > clipTop;
+        row.visible = visible && inViewport;
+        row.active = active && inViewport;
+        row.allowChoose = row.visible && row.active;
+        if (!inViewport)
+            return;
+
+        final clipY = clipTop - row.y;
+        final clipHeight = clipBottom - clipTop;
+        if (clipY == 0 && clipHeight == row.height)
+        {
+            if (row.clipRect != null)
+                row.clipRect = null;
             return;
         }
-
-        // 设置可见性
-        str.visible = true;
-        str.allowChoose = true;
-
-        // 计算裁剪参数（基于局部坐标系）
-        var clipY = Math.max(0, startY - optionTop);  // 裁剪上边距
-        var clipHeight = visibleBottom - visibleTop;  // 可见高度
-
-        // 创建/更新裁剪矩形
-        var swagRect = str.clipRect;
-        if (swagRect == null) {
-            swagRect = new FlxRect(0, clipY, str.width, clipHeight);
-        } else {
-            swagRect.set(0, clipY, str.width, clipHeight);
-        }
-
-        // 应用裁剪
-        str.clipRect = swagRect;
+        final clip = row.clipRect ?? new FlxRect();
+        clip.set(0, clipY, row.width, clipHeight);
+        row.clipRect = clip;
     }
 
     public function updateSelection(index:Int):Void
@@ -205,26 +271,22 @@ class ChooseRect extends FlxSpriteGroup {
     override function update(elapsed:Float) {
         super.update(elapsed);
 
-        if (!follow.allowUpdate) {
+        if (!follow.allowUpdate || !follow.isOpend || !allowChoose) {
             return;
         }
 
         var mouse = OptionsState.instance.mouseEvent;
 
-		onFocus = mouse.overlaps(this);
+		onFocus = follow.containsPointer() && mouse.overlaps(bg);
 
 		if (onFocus) {
             if (bg.alpha < 1) bg.alpha += EngineSet.FPSfix(0.09);
-
-            if (mouse.justPressed) {
-
-            }
 
             if (mouse.pressed) {
                 onChoose = true;
             }
 
-            if (mouse.justReleased && allowUpdate && allowChoose) {
+            if (mouse.justReleased && allowUpdate) {
                 follow.follow.setValue(name);
                 follow.follow.updateDisText();
                 follow.follow.change();
@@ -238,9 +300,5 @@ class ChooseRect extends FlxSpriteGroup {
 
         bg.alpha = bg.alpha * textDis.alpha;
 
-        if (!mouse.pressed)
-        {
-
-        }
 	}
 }

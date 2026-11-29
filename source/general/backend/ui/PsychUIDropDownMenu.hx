@@ -1,6 +1,9 @@
 package general.backend.ui;
 
 import general.backend.ui.PsychUIBox.UIStyleData;
+#if FLX_TOUCH
+import flixel.input.touch.FlxTouch;
+#end
 
 class PsychUIDropDownMenu extends PsychUIInputText
 {
@@ -15,8 +18,14 @@ class PsychUIDropDownMenu extends PsychUIInputText
 
 	var _curFilter:Array<String>;
 	#if FLX_TOUCH
-	var _touchLastY:Map<Int, Float> = [];
-	var _touchAccumY:Map<Int, Float> = [];
+	static inline final TouchStep:Float = 10;
+	var touchId:Null<Int>;
+	var touchItem:PsychUIDropDownItem;
+	var touchStartX:Float;
+	var touchStartY:Float;
+	var touchLastY:Float;
+	var touchRemainder:Float;
+	var touchMoved:Bool;
 	#end
 
 	public function new(x:Float, y:Float, list:Array<String>, callback:Int->String->Void, ?width:Float = 100)
@@ -94,6 +103,10 @@ class PsychUIDropDownMenu extends PsychUIInputText
 	override function update(elapsed:Float)
 	{
 		var lastFocus = PsychUIInputText.focusOn;
+		#if FLX_TOUCH
+		if (lastFocus == this && handleTouchScroll())
+			return;
+		#end
 		super.update(elapsed);
 		if (FlxG.mouse.justPressed)
 		{
@@ -120,16 +133,17 @@ class PsychUIDropDownMenu extends PsychUIInputText
 				wheel++;
 			if (FlxG.keys.justPressed.DOWN)
 				wheel--;
-			#if FLX_TOUCH
-			handleTouchScroll();
-			#end
 			if (wheel != 0)
-				showDropDown(true, curScroll - wheel, _curFilter);
+				scrollBy(-wheel);
 		}
 	}
 
 	private function showDropDownClickFix()
 	{
+		#if FLX_TOUCH
+		if (touchId != null)
+			return;
+		#end
 		if (FlxG.mouse.justPressed)
 		{
 			for (item in _items) // extra update to fix a little bug where it wouldnt click on any option if another input text was behind the drop down
@@ -139,58 +153,85 @@ class PsychUIDropDownMenu extends PsychUIInputText
 	}
 
 	#if FLX_TOUCH
-	function handleTouchScroll():Void
+	function handleTouchScroll():Bool
 	{
-		for (touch in FlxG.touches.list)
+		if (touchId == null)
 		{
-			var id = touch.touchPointID;
-			if (touch.justPressed)
+			for (touch in FlxG.touches.list)
 			{
-				_touchLastY.set(id, touch.y);
-				_touchAccumY.set(id, 0);
-				continue;
-			}
-
-			if (touch.pressed)
-			{
-				var lastY = _touchLastY.get(id);
-				if (lastY == null)
-				{
-					_touchLastY.set(id, touch.y);
-					_touchAccumY.set(id, 0);
+				if (!touch.justPressed)
 					continue;
-				}
-
-				var accum = _touchAccumY.get(id);
-				if (accum == null)
-					accum = 0;
-
-				var dy = touch.y - lastY;
-				accum += dy;
-				_touchLastY.set(id, touch.y);
-
-				while (accum >= 10)
-				{
-					showDropDown(true, curScroll - 1, _curFilter);
-					accum -= 10;
-				}
-				while (accum <= -10)
-				{
-					showDropDown(true, curScroll + 1, _curFilter);
-					accum += 10;
-				}
-
-				_touchAccumY.set(id, accum);
+				final item = itemAtTouch(touch);
+				if (item == null)
+					continue;
+				touchId = touch.touchPointID;
+				touchItem = item;
+				touchStartX = touch.x;
+				touchStartY = touchLastY = touch.y;
+				touchRemainder = 0;
+				touchMoved = false;
+				return true;
 			}
+			return false;
+		}
 
-			if (touch.justReleased)
+		final touch = FlxG.touches.getByID(touchId);
+		if (touch == null)
+		{
+			resetTouchScroll();
+			return false;
+		}
+		touchRemainder += touch.y - touchLastY;
+		touchLastY = touch.y;
+		touchMoved = touchMoved || Math.abs(touch.x - touchStartX) >= TouchStep || Math.abs(touch.y - touchStartY) >= TouchStep;
+		final steps = Std.int(touchRemainder / TouchStep);
+		if (steps != 0)
+		{
+			touchRemainder -= steps * TouchStep;
+			scrollBy(-steps);
+		}
+		if (touch.justReleased || !touch.pressed)
+		{
+			final item = touchItem;
+			final select = touch.justReleased && !touchMoved && item == itemAtTouch(touch);
+			resetTouchScroll();
+			if (select && item != null && item.onClick != null)
 			{
-				_touchLastY.remove(id);
-				_touchAccumY.remove(id);
+				item.onClick();
+				if (PsychUIInputText.focusOn == this)
+					PsychUIInputText.focusOn = null;
 			}
 		}
+		return true;
+	}
+
+	function itemAtTouch(touch:FlxTouch):PsychUIDropDownItem
+	{
+		for (item in _items)
+			if (item.active && item.visible && touch.overlaps(item.bg, camera))
+				return item;
+		return null;
+	}
+
+	function resetTouchScroll():Void
+	{
+		touchId = null;
+		touchItem = null;
 	}
 	#end
+
+	function scrollBy(steps:Int):Void
+	{
+		final next = clampScroll(curScroll + steps, _curFilter);
+		if (next != curScroll)
+			showDropDown(true, next, _curFilter);
+	}
+
+	function clampScroll(scroll:Int, onlyAllowed:Array<String>):Int
+	{
+		final count = onlyAllowed != null ? onlyAllowed.length : list.length;
+		return Std.int(Math.max(0, Math.min(count - 1, scroll)));
+	}
 
 	public function showDropDown(vis:Bool = true, scroll:Int = 0, onlyAllowed:Array<String> = null)
 	{
@@ -198,39 +239,29 @@ class PsychUIDropDownMenu extends PsychUIInputText
 		{
 			text = selectedLabel;
 			_curFilter = null;
+			#if FLX_TOUCH
+			resetTouchScroll();
+			#end
 		}
 
-		curScroll = Std.int(Math.max(0, Math.min(onlyAllowed != null ? (onlyAllowed.length - 1) : (list.length - 1), scroll)));
+		curScroll = clampScroll(scroll, onlyAllowed);
 		if (vis)
 		{
 			var n:Int = 0;
+			var txtY:Float = behindText.y + behindText.height + 1;
 			for (item in _items)
 			{
-				if (onlyAllowed != null)
-				{
-					if (onlyAllowed.contains(item.label))
-					{
-						item.active = item.visible = (n >= curScroll);
-						n++;
-					}
-					else
-						item.active = item.visible = false;
-				}
-				else
-				{
-					item.active = item.visible = (n >= curScroll);
-					n++;
-				}
-			}
-
-			var txtY:Float = behindText.y + behindText.height + 1;
-			for (num => item in _items)
-			{
+				final eligible = onlyAllowed == null || onlyAllowed.contains(item.label);
+				final wasVisible = item.visible;
+				item.active = item.visible = eligible && n++ >= curScroll;
 				if (!item.visible)
 					continue;
-				item.y = txtY;
+				if (!wasVisible || item.y != txtY)
+				{
+					item.y = txtY;
+					item.forceNextUpdate = true;
+				}
 				txtY += item.height;
-				item.forceNextUpdate = true;
 			}
 			bg.scale.y = txtY - behindText.y + 2;
 			bg.updateHitbox();

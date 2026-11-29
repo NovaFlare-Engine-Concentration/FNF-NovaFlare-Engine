@@ -2439,32 +2439,19 @@ class ChartingState extends MusicBeatState
 					resetSection();
 			}
 
-			if (!controls.mobileC)
+			var wheelDelta = FlxG.mouse.wheel;
+			if (!useTouchForChart && wheelDelta != 0)
 			{
-				if (FlxG.mouse.wheel != 0)
+				FlxG.sound.music.pause();
+				if (!mouseQuant)
+					FlxG.sound.music.time -= wheelDelta * Conductor.stepCrochet * 0.8;
+				else
 				{
-					FlxG.sound.music.pause();
-					if (!mouseQuant)
-						FlxG.sound.music.time -= (FlxG.mouse.wheel * Conductor.stepCrochet * 0.8);
-					else
-					{
-						var time:Float = FlxG.sound.music.time;
-						var beat:Float = curDecBeat;
-						var snap:Float = quantization / 4;
-						var increase:Float = 1 / snap;
-						if (FlxG.mouse.wheel > 0)
-						{
-							var fuck:Float = CoolUtil.quantize(beat, snap) - increase;
-							FlxG.sound.music.time = Conductor.beatToSeconds(fuck);
-						}
-						else
-						{
-							var fuck:Float = CoolUtil.quantize(beat, snap) + increase;
-							FlxG.sound.music.time = Conductor.beatToSeconds(fuck);
-						}
-					}
-					pauseAndSetVocalsTime();
+					var snap = quantization / 4;
+					var snappedBeat = CoolUtil.quantize(curDecBeat, snap) - wheelDelta / snap;
+					FlxG.sound.music.time = Conductor.beatToSeconds(snappedBeat);
 				}
+				pauseAndSetVocalsTime();
 			}
 
 			// ARROW VORTEX SHIT NO DEADASS

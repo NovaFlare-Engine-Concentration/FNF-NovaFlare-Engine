@@ -38,8 +38,12 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 	var leftArrow:FlxSprite;
 	var rightArrow:FlxSprite;
 	var curSelected:Int = 0;
-	var buttonBinded:Bool = false;
-	var bindButton:FlxButton;
+	var draggableButtons:Array<FlxButton> = [];
+	var draggedButton:FlxButton;
+	var dragTouchID:Int;
+	var dragOffsetX:Float;
+	var dragOffsetY:Float;
+	var extraPositionLabels:Array<FlxText>;
 	var resetButton:UIButton;
 	var daFunny:FlxText;
 	var buttonLeftColor:Array<FlxColor>;
@@ -154,6 +158,7 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 		{
 			if (resetButton.visible)
 			{
+				draggedButton = null;
 				var daChoice:String = controlsItems[Math.floor(curSelected)];
 				if (daChoice == 'Pad-Custom')
 				{
@@ -180,6 +185,7 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 						virtualPadd.extraKeys[i].y = FlxG.height - (BTN * 4 * ratio);
 					}
 				}
+				refreshCoordinateLabels();
 			}
 		});
 		resetButton.color = FlxColor.RED;
@@ -269,6 +275,7 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 		extra4Pozition.setFormat('VCR OSD Mono', 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
 		extra4Pozition.borderSize = 2.4;
 		add(extra4Pozition);
+		extraPositionLabels = [extra1Pozition, extra2Pozition, extra3Pozition, extra4Pozition];
 
 		daFunny = new FlxText(0, 75, 0, 'Pad-Extras is not a control mode\nPlease selecte a valid mode such as hitbox, Pad-Left...', 35);
 		daFunny.setFormat('VCR OSD Mono', 35, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
@@ -309,103 +316,7 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 		else if (mouse.overlaps(rightArrow) && mouse.justPressed)
 			changeSelection(1);
 
-		for (touch in FlxG.touches.list)
-		{
-			
-
-			if (controlsItems[Math.floor(curSelected)] == 'Pad-Custom')
-			{
-				if (buttonBinded)
-				{
-					if (touch.justReleased)
-					{
-						bindButton = null;
-						buttonBinded = false;
-					}
-					else
-						moveButton(touch, bindButton);
-				}
-				else
-				{
-					if (virtualPadd.buttonUp.justPressed)
-						moveButton(touch, virtualPadd.buttonUp);
-
-					if (virtualPadd.buttonDown.justPressed)
-						moveButton(touch, virtualPadd.buttonDown);
-
-					if (virtualPadd.buttonRight.justPressed)
-						moveButton(touch, virtualPadd.buttonRight);
-
-					if (virtualPadd.buttonLeft.justPressed)
-						moveButton(touch, virtualPadd.buttonLeft);
-				}
-			}
-			if (controlsItems[Math.floor(curSelected)] != 'Hitbox')
-			{
-				if (buttonBinded)
-				{
-					if (touch.justReleased)
-					{
-						bindButton = null;
-						buttonBinded = false;
-					}
-					else
-						moveButton(touch, bindButton);
-				}
-			}
-
-			if (virtualPadd.visible == true)
-			{
-				if (buttonBinded)
-				{
-					if (touch.justReleased)
-					{
-						bindButton = null;
-						buttonBinded = false;
-					}
-					else
-						moveButton(touch, bindButton);
-				}
-				else
-				{
-					for (ek in virtualPadd.extraKeys)
-					{
-						if (ek != null && ek.justPressed)
-							moveButton(touch, ek);
-					}
-				}
-			}
-		}
-
-		if (virtualPadd.visible == true)
-		{
-			if (virtualPadd.buttonUp != null)
-				upPozition.text = 'Button Up X:' + virtualPadd.buttonUp.x + ' Y:' + virtualPadd.buttonUp.y;
-
-			if (virtualPadd.buttonDown != null)
-				downPozition.text = 'Button Down X:' + virtualPadd.buttonDown.x + ' Y:' + virtualPadd.buttonDown.y;
-
-			if (virtualPadd.buttonLeft != null)
-				leftPozition.text = 'Button Left X:' + virtualPadd.buttonLeft.x + ' Y:' + virtualPadd.buttonLeft.y;
-
-			if (virtualPadd.buttonRight != null)
-				rightPozition.text = 'Button Right X:' + virtualPadd.buttonRight.x + ' Y:' + virtualPadd.buttonRight.y;
-
-			for (i in 0...virtualPadd.extraKeys.length)
-			{
-				var ek = virtualPadd.extraKeys[i];
-				if (ek != null)
-				{
-					switch (i)
-					{
-						case 0: extra1Pozition.text = 'Extra 1 X:' + ek.x + ' Y:' + ek.y;
-						case 1: extra2Pozition.text = 'Extra 2 X:' + ek.x + ' Y:' + ek.y;
-						case 2: extra3Pozition.text = 'Extra 3 X:' + ek.x + ' Y:' + ek.y;
-						case 3: extra4Pozition.text = 'Extra 4 X:' + ek.x + ' Y:' + ek.y;
-					}
-				}
-			}
-		}
+		updateDrag();
 	}
 
 	function destroyVirtualPad():Void
@@ -430,7 +341,7 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 
 		curSelected += change;
 
-		buttonBinded = false;
+		draggedButton = null;
 
 		if (curSelected < 0)
 			curSelected = controlsItems.length - 1;
@@ -554,10 +465,82 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 		rightPozition.visible = daChoice == 'Pad-Custom';
 
 		var showExtras:Bool = daChoice != 'Keyboard' && daChoice != 'Hitbox';
-		extra1Pozition.visible = showExtras;
-		extra2Pozition.visible = showExtras;
-		extra3Pozition.visible = showExtras;
-		extra4Pozition.visible = showExtras;
+		for (label in extraPositionLabels)
+			label.visible = showExtras;
+
+		draggableButtons = daChoice == 'Pad-Custom'
+			? [virtualPadd.buttonUp, virtualPadd.buttonDown, virtualPadd.buttonRight, virtualPadd.buttonLeft]
+			: [];
+		if (virtualPadd.visible)
+			draggableButtons = draggableButtons.concat(virtualPadd.extraKeys);
+		refreshCoordinateLabels();
+	}
+
+	function updateDrag():Void
+	{
+		if (draggedButton != null)
+		{
+			final touch = FlxG.touches.getByID(dragTouchID);
+			if (touch != null && (touch.pressed || touch.justReleased))
+				moveDraggedButton(touch);
+			if (touch == null || !touch.pressed)
+				draggedButton = null;
+			return;
+		}
+
+		if (FlxG.touches.list.length == 0)
+			return;
+
+		for (button in draggableButtons)
+		{
+			if (button == null || !button.visible || !button.justPressed)
+				continue;
+			final input = @:privateAccess button.currentInput;
+			if (!Std.isOfType(input, FlxTouch))
+				continue;
+
+			final touch:FlxTouch = cast input;
+			if (!touch.justPressed)
+				continue;
+			dragTouchID = touch.touchPointID;
+			draggedButton = button;
+			dragOffsetX = touch.x - camControls.x - button.x;
+			dragOffsetY = touch.y - camControls.y - button.y;
+			return;
+		}
+	}
+
+	function moveDraggedButton(touch:FlxTouch):Void
+	{
+		final button = draggedButton;
+		final x = FlxMath.bound(touch.x - camControls.x - dragOffsetX, 0, Math.max(0, camControls.width - button.width));
+		final y = FlxMath.bound(touch.y - camControls.y - dragOffsetY, 0, Math.max(0, camControls.height - button.height));
+		if (button.x == x && button.y == y)
+			return;
+
+		button.setPosition(x, y);
+		refreshCoordinateLabels(button);
+	}
+
+	function refreshCoordinateLabels(?movedButton:FlxButton):Void
+	{
+		setCoordinateLabel(upPozition, 'Button Up', virtualPadd.buttonUp, movedButton);
+		setCoordinateLabel(downPozition, 'Button Down', virtualPadd.buttonDown, movedButton);
+		setCoordinateLabel(leftPozition, 'Button Left', virtualPadd.buttonLeft, movedButton);
+		setCoordinateLabel(rightPozition, 'Button Right', virtualPadd.buttonRight, movedButton);
+		for (index in 0...extraPositionLabels.length)
+		{
+			final button = virtualPadd.extraKeys[index];
+			if (movedButton == null || movedButton == button)
+				setCoordinateLabel(extraPositionLabels[index], 'Extra ' + (index + 1), button, movedButton);
+		}
+	}
+
+	function setCoordinateLabel(label:FlxText, name:String, button:FlxButton, movedButton:FlxButton):Void
+	{
+		if (!label.visible || (movedButton != null && movedButton != button))
+			return;
+		label.text = button == null ? '' : name + ' X:' + button.x + ' Y:' + button.y;
 	}
 
 	function applyCustomPositions(pad:FlxVirtualPad):Void
@@ -603,14 +586,6 @@ class MobileControlSelectSubState extends MusicBeatSubstate
 		#end
 
 		return Paths.getSparrowAtlas('campaign_menu_UI_assets');
-	}
-
-	function moveButton(touch:FlxTouch, button:FlxButton):Void
-	{
-		bindButton = button;
-		bindButton.x = touch.x - camControls.x - Std.int(bindButton.width / 2);
-		bindButton.y = touch.y - camControls.y - Std.int(bindButton.height / 2);
-		buttonBinded = true;
 	}
 
 	override function destroy()

@@ -169,15 +169,6 @@ class SongRect extends FlxSpriteGroup {
 		}
 	}
 
-	/** Keep row identity stable while scrolling; hiding either label or icon
-	 * produces a visible flash and makes the chart author appear to vanish. */
-	public function setScrollRendering(scrolling:Bool):Void {
-		if (icon != null && !icon.visible)
-			icon.visible = true;
-		if (musican != null && !musican.visible)
-			musican.visible = true;
-	}
-
     /**
      * Decodes and prepares a selected background without touching OpenFL
      * display objects. This function is safe to run on BackendThread because
@@ -334,7 +325,7 @@ class SongRect extends FlxSpriteGroup {
                 && requestId == openRectRequestId)
                 createDiff(imme);
         });
-        FreeplayState.instance.songsMove.tweenData = FlxG.height * 0.5 - SongRect.fixHeight * 0.5 - FreeplayState.instance.getEffectiveId(FreeplayState.curSelected) * SongRect.fixHeight * FreeplayState.instance.rectInter - (FreeplayState.curDifficulty+1) * DiffRect.fixHeight * 1.05;
+        FreeplayState.instance.scrollSelectedSong(true);
         FreeplayState.instance.initSongsData();
     }
 	
@@ -345,6 +336,7 @@ class SongRect extends FlxSpriteGroup {
 		if (onFocus == value)
 			return onFocus;
 		onFocus = value;
+		FreeplayState.instance?.invalidateSongLayout();
 		return value;
 	}
 
@@ -402,6 +394,7 @@ class SongRect extends FlxSpriteGroup {
         }
 
         diffAdded = true;
+        FreeplayState.instance.invalidateSongLayout();
         FlxTimer.wait(0.001, () -> {
             if (exists && FreeplayState.instance != null && openRect == this)
                 FreeplayState.instance.updateSongLayerOrder();
@@ -451,6 +444,7 @@ class SongRect extends FlxSpriteGroup {
                 diffRect.onFocus = diffRect.id == FreeplayState.curDifficulty;
             }
         }
+        FreeplayState.instance.invalidateSongLayout();
         FreeplayState.instance.initSongsData();
     }
 
@@ -461,62 +455,66 @@ class SongRect extends FlxSpriteGroup {
     public var moveX:Float = 0;
     public var chooseX:Float = 0;
     public var diffX:Float = 0;
-    public function calcX() {
+    public function calcX(decay:Float):Bool {
         moveX = Math.pow(Math.abs(realY + this.selectShow.height / 2 - FlxG.height / 2) / (FlxG.height / 2) * 10, 1.8);
 
         var chooseTar = onFocus ? -20 : 0;
-        if (Math.abs(chooseX - chooseTar) > 1) chooseX = FlxMath.lerp(chooseTar, chooseX, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+        if (Math.abs(chooseX - chooseTar) > 1) chooseX = FlxMath.lerp(chooseTar, chooseX, decay);
         else chooseX = chooseTar;
 
         var diffTar = diffAdded ? -50 : 0;
-        if (Math.abs(diffX - diffTar) > 1) diffX = FlxMath.lerp(diffTar, diffX, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+        if (Math.abs(diffX - diffTar) > 1) diffX = FlxMath.lerp(diffTar, diffX, decay);
         else diffX = diffTar;
 
         var searchTar = searchMatch ? 0 : FlxG.width;
-        if (Math.abs(searchOffset - searchTar) > 1) searchOffset = FlxMath.lerp(searchTar, searchOffset, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+        if (Math.abs(searchOffset - searchTar) > 1) searchOffset = FlxMath.lerp(searchTar, searchOffset, decay);
         else searchOffset = searchTar;
         
         realX = FlxG.width - this.selectShow.width + 80 + moveX + chooseX + diffX + searchOffset;
-        diffCalcX();
+        return diffCalcX(decay) || chooseX != chooseTar || diffX != diffTar || searchOffset != searchTar;
     }
 
-    private function diffCalcX() {
+    private function diffCalcX(decay:Float):Bool {
+        var settling = false;
         if (diffRectGroup.members.length > 0) {
             for (diff in diffRectGroup.members) {
                 var diffRect = cast(diff, DiffRect);
                 if (diffRect == null) continue;
-                diffRect.calcX();
+                settling = diffRect.calcX(decay) || settling;
             }
         }
+        return settling;
     }
 
     public var realY:Float = 0;
 
     public var interY:Float = 0;
     public var diffY:Float = 0;    
-    public function moveY(startY:Float) {        
+    public function moveY(startY:Float, decay:Float):Bool {
         if (Math.abs(interY - interYTar) > 0.01)
-            interY = FlxMath.lerp(interYTar, interY, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+            interY = FlxMath.lerp(interYTar, interY, decay);
         else 
             interY = interYTar;
         
         if (Math.abs(diffY - diffYTar) > 0.01)
-            diffY = FlxMath.lerp(diffYTar, diffY, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+            diffY = FlxMath.lerp(diffYTar, diffY, decay);
         else 
             diffY = diffYTar;
 
         realY = startY + interY + diffY;
-        diffCalcY();
+        return diffCalcY(decay) || interY != interYTar || diffY != diffYTar;
     }
 
-    private function diffCalcY() {
+    private function diffCalcY(decay:Float):Bool {
+        var settling = false;
         if (diffRectGroup.members.length > 0) {
             for (diff in diffRectGroup.members) {
                 var diffRect = cast(diff, DiffRect);
                 if (diffRect == null) continue;
-                diffRect.calcY();
+                settling = diffRect.calcY(decay) || settling;
             }
         }
+        return settling;
     }
     
     private var interYTar:Float = 0;

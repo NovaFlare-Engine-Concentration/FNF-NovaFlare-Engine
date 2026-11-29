@@ -164,6 +164,12 @@ class Credits3DState extends MusicBeatState
 	var homL:Array<Float> = null;
 	var homR:Array<Float> = null;
 	var homI:Array<Float> = null;
+	var projectionWidth:Int = -1;
+	var projectionHeight:Int = -1;
+	var projectedIconAngle:Float = Math.NaN;
+	var leftPointerCoordinates:Array<Float> = [0, 0];
+	var rightPointerCoordinates:Array<Float> = [0, 0];
+	var iconPointerCoordinates:Array<Float> = [0, 0];
 
 	static var _rect:Rectangle = new Rectangle();
 	static var _point:Point = new Point();
@@ -558,18 +564,15 @@ class Credits3DState extends MusicBeatState
 		var mx = FlxG.mouse.x;
 		var my = FlxG.mouse.y;
 		var spinning = (switchPhase != 0);
-		var uvL = mapToBoard(mx, my, homL);
-		var uvR = mapToBoard(mx, my, homR);
-		var uvI = mapToBoard(mx, my, homI);
-		var onLeft = inside(uvL);
-		var onRight = inside(uvR);
-		var onIcon = inside(uvI);
+		var onLeft = mapToBoard(mx, my, homL, leftPointerCoordinates);
+		var onRight = mapToBoard(mx, my, homR, rightPointerCoordinates);
+		var onIcon = mapToBoard(mx, my, homI, iconPointerCoordinates);
 
 		var hover = -1;
 		if (onRight)
 		{
-			var px = uvR[0] * RW;
-			var py = uvR[1] * RH;
+			var px = rightPointerCoordinates[0] * RW;
+			var py = rightPointerCoordinates[1] * RH;
 			for (i in 0...linkRects.length)
 			{
 				var b = linkRects[i];
@@ -629,7 +632,7 @@ class Credits3DState extends MusicBeatState
 		if (FlxG.mouse.justReleased)
 		{
 			if (((draggingList && !spinning) || (spinning && listTapOnLeft)) && dragTotal < 8 && onLeft)
-				selectMember(Std.int(Math.floor((uvL[1] * LH - lerpPosition) / ITEM_H)));
+				selectMember(Std.int(Math.floor((leftPointerCoordinates[1] * LH - lerpPosition) / ITEM_H)));
 			draggingList = false;
 			draggingIcon = false;
 		}
@@ -735,12 +738,22 @@ class Credits3DState extends MusicBeatState
 
 	function refreshHomographies():Void
 	{
-		FoxMathUtil.transformMatrix(leftBoard.transform, leftBoard.position, leftBoard.rotation, leftBoard.scale);
-		FoxMathUtil.transformMatrix(rightBoard.transform, rightBoard.position, rightBoard.rotation, rightBoard.scale);
-		FoxMathUtil.transformMatrix(iconBoard.transform, iconBoard.position, iconBoard.rotation, iconBoard.scale);
-		homL = computeHomography(leftBoard, LW, LH, LEFT_WORLD_W / LW);
-		homR = computeHomography(rightBoard, RW, RH, RIGHT_WORLD_W / RW);
-		homI = computeHomography(iconBoard, IW, IH, ICON_WORLD_W / IW);
+		final viewportChanged = projectionWidth != FlxG.width || projectionHeight != FlxG.height;
+		if (viewportChanged)
+		{
+			projectionWidth = FlxG.width;
+			projectionHeight = FlxG.height;
+			FoxMathUtil.transformMatrix(leftBoard.transform, leftBoard.position, leftBoard.rotation, leftBoard.scale);
+			FoxMathUtil.transformMatrix(rightBoard.transform, rightBoard.position, rightBoard.rotation, rightBoard.scale);
+			homL = computeHomography(leftBoard, LW, LH, LEFT_WORLD_W / LW);
+			homR = computeHomography(rightBoard, RW, RH, RIGHT_WORLD_W / RW);
+		}
+		if (viewportChanged || projectedIconAngle != iconAngle)
+		{
+			projectedIconAngle = iconAngle;
+			FoxMathUtil.transformMatrix(iconBoard.transform, iconBoard.position, iconBoard.rotation, iconBoard.scale);
+			homI = computeHomography(iconBoard, IW, IH, ICON_WORLD_W / IW);
+		}
 	}
 
 	function computeHomography(board:FoxFlxSprite, cw:Float, ch:Float, ps:Float):Array<Float>
@@ -766,21 +779,19 @@ class Credits3DState extends MusicBeatState
 		return solve(A, B);
 	}
 
-	static inline function inside(uv:Array<Float>):Bool
+	static function mapToBoard(mx:Float, my:Float, projection:Array<Float>, coordinates:Array<Float>):Bool
 	{
-		return uv != null && uv[0] >= 0 && uv[0] <= 1 && uv[1] >= 0 && uv[1] <= 1;
-	}
-
-	static function mapToBoard(mx:Float, my:Float, h:Array<Float>):Array<Float>
-	{
-		if (h == null) return null;
-		var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+		if (projection == null) return false;
+		var a = projection[0], b = projection[1], c = projection[2], d = projection[3];
+		var e = projection[4], f = projection[5], g = projection[6], hh = projection[7];
 		var A11 = a - g * mx, A12 = b - hh * mx;
 		var A21 = d - g * my, A22 = e - hh * my;
 		var B1 = mx - c, B2 = my - f;
 		var det = A11 * A22 - A12 * A21;
-		if (Math.abs(det) < 1e-9) return null;
-		return [(B1 * A22 - A12 * B2) / det, (A11 * B2 - B1 * A21) / det];
+		if (Math.abs(det) < 1e-9) return false;
+		coordinates[0] = (B1 * A22 - A12 * B2) / det;
+		coordinates[1] = (A11 * B2 - B1 * A21) / det;
+		return coordinates[0] >= 0 && coordinates[0] <= 1 && coordinates[1] >= 0 && coordinates[1] <= 1;
 	}
 
 	static function solve(A:Array<Array<Float>>, B:Array<Float>):Array<Float>

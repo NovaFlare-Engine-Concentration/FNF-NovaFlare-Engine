@@ -331,6 +331,7 @@ class CreditsState extends MusicBeatState
 
 	private static var position:Float = 100 - 45;
 	private static var lerpPosition:Float = 100 - 45;
+	var laidOutPosition:Float = Math.NaN;
 
 	override function create()
 	{
@@ -371,7 +372,7 @@ class CreditsState extends MusicBeatState
 
 		super.create();
 
-		songsRectPosUpdate(true);
+		updateListPositions();
 	}
 
 	var quitting:Bool = false;
@@ -392,20 +393,20 @@ class CreditsState extends MusicBeatState
 			backMenu();
 		}
 
-		mouseMove();
-		//position += FlxG.mouse.wheel * 70;
-		if (FlxG.mouse.pressed)
+		final pointerY = FlxG.mouse.y;
+		if (FlxG.mouse.pressed && !FlxG.mouse.justPressed && pointerY != previousPointerY)
 		{
-			position += moveData;
+			position += pointerY - previousPointerY;
 			lerpPosition = position;
-			songsRectPosUpdate(true);
+			updateListPositions();
 		}
+		previousPointerY = pointerY;
 
-		for (i in 0...ModListArray.length)
+		if (FlxG.mouse.justReleased)
 		{
-			if (FlxG.mouse.overlaps(ModListArray[i]))
+			for (i in 0...ModListArray.length)
 			{
-				if (FlxG.mouse.justReleased)
+				if (FlxG.mouse.overlaps(ModListArray[i]))
 				{
 					creditsStuff = [];
 
@@ -467,39 +468,27 @@ class CreditsState extends MusicBeatState
 			}
 		}
 
-		if (position > 20)
-			position = FlxMath.lerp(20, position, Math.exp(-elapsed * 15));
-		if (position < FlxG.height + 20 - 120 * UncreditsStuff.length)
-			position = FlxMath.lerp(FlxG.height + 20 - 120 * UncreditsStuff.length, position, Math.exp(-elapsed * 15));
+		final minPosition = Math.min(20, FlxG.height + 20 - 120 * ModListArray.length);
+		final boundedPosition = FlxMath.bound(position, minPosition, 20);
+		final decay = Math.exp(-elapsed * 15);
+		if (position != boundedPosition)
+			position = Math.abs(position - boundedPosition) < 1 ? boundedPosition : FlxMath.lerp(boundedPosition, position, decay);
 
 		if (Math.abs(lerpPosition - position) < 1)
 			lerpPosition = position;
 		else
-			lerpPosition = FlxMath.lerp(position, lerpPosition, Math.exp(-elapsed * 15));
+			lerpPosition = FlxMath.lerp(position, lerpPosition, decay);
 
-		songsRectPosUpdate(false);
+		updateListPositions();
 	}
 
-	var saveMouseY:Int = 0;
-	var moveData:Int = 0;
-	var avgSpeed:Float = 0;
+	var previousPointerY:Int = 0;
 
-	function mouseMove()
+	function updateListPositions()
 	{
-		if (FlxG.mouse.justPressed)
-		{
-			saveMouseY = FlxG.mouse.y;
-			avgSpeed = 0;
-		}
-		moveData = FlxG.mouse.y - saveMouseY;
-		saveMouseY = FlxG.mouse.y;
-		avgSpeed = avgSpeed * 0.8 + moveData * 0.2;
-	}
-
-	function songsRectPosUpdate(forceUpdate:Bool = false)
-	{
-		if (!forceUpdate && lerpPosition == position)
-			return; // 优化
+		if (laidOutPosition == lerpPosition)
+			return;
+		laidOutPosition = lerpPosition;
 		for (i in 0...ModListArray.length)
 		{
 			ModListArray[i].y = lerpPosition + i * 120;

@@ -148,14 +148,20 @@ class DiffRect extends FlxSpriteGroup {
             return;
         }
         tri.visible = true;
+        if (optionTop >= startY && optionBottom <= overY) {
+            if (tri.clipRect != null) tri.clipRect = null;
+            return;
+        }
 
-        var clipY = Math.max(0, startY - optionTop);
-        var clipHeight = visibleBottom - visibleTop;
+        final clipY = Math.round(Math.max(0, startY - optionTop));
+        final clipHeight = Math.round(visibleBottom - visibleTop);
+        final clipWidth = Math.round(tri.width);
         var swagRect = tri.clipRect;
         if (swagRect == null) {
-            swagRect = new FlxRect(0, clipY, tri.width, clipHeight);
+            swagRect = new FlxRect(0, clipY, clipWidth, clipHeight);
         } else {
-            swagRect.set(0, clipY, tri.width, clipHeight);
+            if (swagRect.y == clipY && swagRect.width == clipWidth && swagRect.height == clipHeight) return;
+            swagRect.set(0, clipY, clipWidth, clipHeight);
         }
         tri.clipRect = swagRect;
     }
@@ -185,27 +191,29 @@ class DiffRect extends FlxSpriteGroup {
     public var startX:Float = 0;
     public var chooseX:Float = 0;
 
-    public function calcX() {
+    public function calcX(decay:Float):Bool {
         startX = Math.pow(Math.abs(realY + this.background.height / 2 - FlxG.height / 2) / (FlxG.height / 2) * 10, 1.8);
 
         var chooseTar = onFocus ? -fixWidth * 0.125 : 0;
-        if (Math.abs(chooseX - chooseTar) > 0.01) chooseX = FlxMath.lerp(chooseTar, chooseX, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+        if (Math.abs(chooseX - chooseTar) > 0.01) chooseX = FlxMath.lerp(chooseTar, chooseX, decay);
         else chooseX = chooseTar;
         
         realX = FlxG.width - fixWidth * 0.85 + startX + chooseX + follow.searchOffset;
+        return chooseX != chooseTar;
     }
 
     public var realY:Float = 0;
 
     public var startTarY:Float = 0;
     public var startY:Float = 0;
-    public function calcY() {
+    public function calcY(decay:Float):Bool {
         if (Math.abs(startY - startTarY) > 0.01)
-            startY = FlxMath.lerp(startTarY, startY, Math.exp(-FreeplayState.instance.songsMove.saveElapsed * FreeplayState.instance.songsMove.lerpSmooth));
+            startY = FlxMath.lerp(startTarY, startY, decay);
         else
             startY = startTarY;
 
         realY = follow.realY + startY;
+        return startY != startTarY;
     }
 
     override function draw() {

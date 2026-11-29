@@ -47,6 +47,7 @@ class CreditsSubState extends MusicBeatSubstate
 
 	private static var position:Float = 100 - 45;
 	private static var lerpPosition:Float = 100 - 45;
+	var laidOutPosition:Float = Math.NaN;
 
 	public function new()
 	{
@@ -124,10 +125,7 @@ class CreditsSubState extends MusicBeatSubstate
 			}
 		}
 
-		for (i in 0...iconArray.length)
-		{
-			RectPos(i);
-		}
+		updateListPositions();
 
 		backShape = new GeneralBack(0, 570, 230, 150, Language.get('back', 'main'), 0x53b7ff, backMenu);
 		add(backShape);
@@ -220,7 +218,6 @@ class CreditsSubState extends MusicBeatSubstate
 		intendedColor = bg.color;
 		changeSelection();
 
-		RectPosUpdate(false);
 
 		super.create();
 	}
@@ -362,27 +359,20 @@ class CreditsSubState extends MusicBeatSubstate
 		keyArray.push("none");
 	}
 
-	function RectPosUpdate(forceUpdate:Bool = false)
+	function updateListPositions()
 	{
-		if (!forceUpdate && lerpPosition == position)
-			return; // 优化
+		if (laidOutPosition == lerpPosition)
+			return;
+		laidOutPosition = lerpPosition;
 		for (i in 0...iconBGArray.length)
 		{
-			RectPos(i);
+			final rowY = lerpPosition + i * 120;
+			iconArray[i].x = 20;
+			iconArray[i].y = rowY;
+			iconBGArray[i].y = rowY - 30;
+			iconTextArray[i].x = 80;
+			iconTextArray[i].y = rowY + 12;
 		}
-	}
-
-	function RectPos(i)
-	{
-		iconArray[i].x = 20;
-		iconArray[i].y = lerpPosition + i * 120;
-		iconArray[i].y = iconArray[i].y + iconBGArray[0].height / 2 - iconBGArray[0].height / 2;
-
-		iconBGArray[i].x = 0;
-		iconBGArray[i].y = lerpPosition + i * 120 - 30;
-
-		iconTextArray[i].x = 80;
-		iconTextArray[i].y = lerpPosition + i * 120 + 12;
 	}
 
 	var quitting:Bool = false;
@@ -397,85 +387,60 @@ class CreditsSubState extends MusicBeatSubstate
 			FlxG.sound.music.volume += 0.5 * FlxG.elapsed;
 		}
 
-		mouseMove();
-		if (FlxG.mouse.x <= 230 && FlxG.mouse.y <= FlxG.height - 120)
+		final pointerY = FlxG.mouse.y;
+		if (FlxG.mouse.x <= 230 && pointerY <= FlxG.height - 120)
 		{
-			//position += FlxG.mouse.wheel * 70;
-			if (FlxG.mouse.pressed)
+			if (FlxG.mouse.pressed && !FlxG.mouse.justPressed && pointerY != previousPointerY)
 			{
-				position += moveData;
+				position += pointerY - previousPointerY;
 				lerpPosition = position;
-				RectPosUpdate(true);
+				updateListPositions();
 			}
 
-			for (i in 0...iconBGArray.length)
+			if (FlxG.mouse.justReleased)
 			{
-				if (iconBGArray[i].color != FlxColor.GRAY)
+				for (i in 0...iconBGArray.length)
 				{
-					iconBGArray[i].color = FlxColor.GRAY;
-					iconBGArray[i].alpha = 0.7;
-				}
-
-				if (iconBGArray[curSelected].color != FlxColor.WHITE)
-				{
-					iconBGArray[curSelected].color = FlxColor.WHITE;
-					iconBGArray[curSelected].alpha = 0.7;
-				}
-
-				if (CoolUtil.mouseOverlaps(iconBGArray[i], camIcons))
-				{
-					if (FlxG.mouse.justReleased && i != curSelected)
+					if (i != curSelected && CoolUtil.mouseOverlaps(iconBGArray[i], camIcons))
 					{
-						//position += avgSpeed * (0.0166 / elapsed) * Math.pow(1.1, Math.abs(avgSpeed * 0.8));
-						//if (Math.abs(avgSpeed * (0.0166 / elapsed)) < 1)
-						//{
-							changeSelection(i);
-						//}
+						changeSelection(i);
+						break;
 					}
 				}
 			}
 		}
+		previousPointerY = pointerY;
 
-		if (position > 360 - 330)
-			position = FlxMath.lerp(360 - 330, position, Math.exp(-elapsed * 15));
-		if (position < 360 - 120 * (iconBGArray.length - 2))
-			position = FlxMath.lerp(360 - 120 * (iconBGArray.length - 2), position, Math.exp(-elapsed * 15));
+		final minPosition = Math.min(30, 360 - 120 * (iconBGArray.length - 2));
+		final boundedPosition = FlxMath.bound(position, minPosition, 30);
+		final decay = Math.exp(-elapsed * 15);
+		if (position != boundedPosition)
+			position = Math.abs(position - boundedPosition) < 1 ? boundedPosition : FlxMath.lerp(boundedPosition, position, decay);
 
 		if (Math.abs(lerpPosition - position) < 1)
 			lerpPosition = position;
 		else
-			lerpPosition = FlxMath.lerp(position, lerpPosition, Math.exp(-elapsed * 15));
+			lerpPosition = FlxMath.lerp(position, lerpPosition, decay);
 
 		if (controls.BACK)
 		{
 			close();
 		}
 
-		RectPosUpdate(false);
+		updateListPositions();
 	}
 
-	var saveMouseY:Int = 0;
-	var moveData:Int = 0;
-	var avgSpeed:Float = 0;
-
-	function mouseMove()
-	{
-		if (FlxG.mouse.justPressed)
-		{
-			saveMouseY = FlxG.mouse.y;
-			avgSpeed = 0;
-		}
-		moveData = FlxG.mouse.y - saveMouseY;
-		saveMouseY = FlxG.mouse.y;
-		avgSpeed = avgSpeed * 0.75 + moveData * 0.25;
-	}
+	var previousPointerY:Int = 0;
 
 	var moveTween:FlxTween = null;
 
 	function changeSelection(change:Int = 0)
 	{
 		FlxG.sound.play(Paths.sound('scrollMenu'), 0.4);
+		if (curSelected >= 0 && curSelected < iconBGArray.length)
+			iconBGArray[curSelected].color = FlxColor.GRAY;
 		curSelected = change;
+		iconBGArray[curSelected].color = FlxColor.WHITE;
 
 		var newColor:FlxColor = CoolUtil.colorFromString(creditsStuff[curSelected + 1][4]);
 		if (newColor != intendedColor)
