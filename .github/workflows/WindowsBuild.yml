@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
   
   workflow_call:
+    inputs:
+      release_commit:
+        type: string
+        required: false
 
 jobs:
   Windows:
@@ -16,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@main
+        with:
+          ref: ${{ inputs.release_commit }}
 
       - name: Setup Haxe
         uses: krdlab/setup-haxe@master

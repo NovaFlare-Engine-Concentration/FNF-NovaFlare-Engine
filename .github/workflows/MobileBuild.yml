@@ -2,6 +2,9 @@ name: MobileBuild
 on:
   workflow_call:
     inputs:
+      release_commit:
+        type: string
+        required: false
       dependencies_to_update:
         description: '输入 "all" 更新所有haxelib, 或指定库名 (e.g. "lime,openfl")不输入即不给haxelib做任何更新'
         required: false
@@ -39,6 +42,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@main
+        with:
+          ref: ${{ inputs.release_commit }}
         
       - name: Setup Android NDK
         uses: nttld/setup-ndk@main
@@ -224,6 +229,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@main
+        with:
+          ref: ${{ inputs.release_commit }}
         
       - name: Select Xcode 16.4
         uses: maxim-lobanov/setup-xcode@v1

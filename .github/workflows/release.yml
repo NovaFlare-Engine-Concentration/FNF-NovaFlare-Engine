@@ -8,7 +8,7 @@ on:
         required: true
         default: ''
       replace_existing_release:
-        description: '替换同版本的 Release 和附件，保留原有标题、说明及发布状态'
+        description: '更新同版本的安装包，保留其他附件和发布信息'
         required: false
         type: boolean
         default: false
@@ -35,12 +35,14 @@ jobs:
 
       - name: Parse version input
         id: parse-version
+        env:
+          VERSION_INPUT: ${{ inputs.version_input }}
         run: |
-          input="${{ github.event.inputs.version_input }}"
-          version_name=$(echo "$input" | awk '{print $1}')
-          version_number=$(echo "$input" | awk '{print $2}')
-          commit_sha=$(git rev-parse --short HEAD)
-          current_timestamp=$(date +%Y%m%d%H%M)
+          read -r version_name version_number extra <<< "$VERSION_INPUT"
+          if [[ ! "$version_name" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ || ! "$version_number" =~ ^[0-9]+([.][0-9]+)?$ || -n "$extra" ]]; then
+            echo '::error::Expected a version name and numeric version, for example 1.2.5 4.0.'
+            exit 1
+          fi
           
           version_number_int=$(echo "$version_number" | tr -d '.')
           current_date=$(date +%y%m%d)
@@ -50,12 +52,10 @@ jobs:
           echo "Parsed version number: $version_number"
           echo "Version number without dots: $version_number_int"
           echo "Version number with timestamp: $version_number_int_with_timestamp"
-          echo "Commit SHA: $commit_sha"
           
           echo "version_name=$version_name" >> $GITHUB_OUTPUT
           echo "version_number=$version_number" >> $GITHUB_OUTPUT
           echo "version_number_int_with_timestamp=$version_number_int_with_timestamp" >> $GITHUB_OUTPUT
-          echo "commit_sha=$commit_sha" >> $GITHUB_OUTPUT
 
       - name: Update gitVersion.txt
         run: |
@@ -105,24 +105,31 @@ jobs:
     uses: ./.github/workflows/MobileBuild.yml
     with:
       dependencies_to_update: 'all'
+      release_commit: ${{ needs.update-versions.outputs.commit_sha }}
     secrets: inherit
 
   macos-build:
     name: "macOS Build"
-    needs: mobile-build
+    needs: update-versions
     uses: ./.github/workflows/MacBuild.yml
+    with:
+      release_commit: ${{ needs.update-versions.outputs.commit_sha }}
     secrets: inherit
 
   windows-build:
     name: "Windows Build"
     needs: update-versions
     uses: ./.github/workflows/WindowsBuild.yml
+    with:
+      release_commit: ${{ needs.update-versions.outputs.commit_sha }}
     secrets: inherit
 
   linux-build:
     name: "Linux Build"
     needs: update-versions
     uses: ./.github/workflows/LinuxBuild.yml
+    with:
+      release_commit: ${{ needs.update-versions.outputs.commit_sha }}
     secrets: inherit
 
   releaser:
@@ -131,6 +138,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: "V${{ needs.update-versions.outputs.version_name }}"
+      BUILD_SHA: ${{ needs.update-versions.outputs.commit_sha }}
+      RELEASE_ASSETS: '["android.zip", "ios.zip", "linux.zip", "macOS-15.zip", "windows.zip"]'
     steps:
       - name: Download Android Build
         uses: actions/download-artifact@v4
@@ -172,33 +183,45 @@ jobs:
         id: release-metadata
         uses: actions/github-script@v9
         env:
-          RELEASE_TAG: "V${{ needs.update-versions.outputs.version_name }}"
           REPLACE_EXISTING: "${{ inputs.replace_existing_release }}"
           ORIGINAL_RELEASE_METADATA: ${{ inputs.original_release_metadata }}
         with:
           script: |
             const fs = require('fs');
             const tag = process.env.RELEASE_TAG;
-            const replace = process.env.REPLACE_EXISTING === 'true';
-            core.setOutput('name', tag);
-            core.setOutput('draft', 'false');
-            core.setOutput('prerelease', 'false');
-            if (!replace) return;
-
-            const expected = ['android.zip', 'ios.zip', 'linux.zip', 'macOS-15.zip', 'windows.zip'];
+            const expected = JSON.parse(process.env.RELEASE_ASSETS);
             for (const name of expected) {
-              if (!fs.existsSync(`artifacts/${name}`) || fs.statSync(`artifacts/${name}`).size === 0) {
-                throw new Error(`Missing or empty replacement asset: ${name}`);
+              const file = fs.statSync(`artifacts/${name}`, {throwIfNoEntry: false});
+              if (!file?.isFile() || file.size === 0) {
+                throw new Error(`Missing or empty release asset: ${name}`);
               }
             }
+
+            core.setOutput('mode', 'create');
+            core.setOutput('name', tag);
+            core.setOutput('prerelease', 'false');
+            if (process.env.REPLACE_EXISTING !== 'true') return;
+
             let release;
             let isLatest = false;
-            if (process.env.ORIGINAL_RELEASE_METADATA) {
+            let mode = 'update';
+            try {
+              ({data: release} = await github.rest.repos.getReleaseByTag({...context.repo, tag}));
+            } catch (error) {
+              if (error.status !== 404 || !process.env.ORIGINAL_RELEASE_METADATA) throw error;
               const backup = JSON.parse(process.env.ORIGINAL_RELEASE_METADATA);
               release = backup.release;
               isLatest = backup.isLatest === true;
-            } else {
-              ({data: release} = await github.rest.repos.getReleaseByTag({...context.repo, tag}));
+              mode = 'restore';
+            }
+            if (release?.tag_name !== tag || typeof release.draft !== 'boolean' || typeof release.prerelease !== 'boolean') {
+              throw new Error('Original release metadata does not match the requested tag');
+            }
+            if (release.immutable) throw new Error('Cannot replace assets for an immutable release');
+            if (mode === 'restore' && release.assets.some(asset => !expected.includes(asset.name))) {
+              throw new Error('The metadata backup lists attachments that are missing from the build');
+            }
+            if (mode === 'update') {
               try {
                 const {data: latest} = await github.rest.repos.getLatestRelease(context.repo);
                 isLatest = latest.id === release.id;
@@ -206,17 +229,10 @@ jobs:
                 if (error.status !== 404) throw error;
               }
             }
-            if (release?.tag_name !== tag || typeof release.draft !== 'boolean' || typeof release.prerelease !== 'boolean') {
-              throw new Error('Original release metadata does not match the requested tag');
-            }
-            if (release.immutable) throw new Error('Cannot replace an immutable release');
-            for (const asset of release.assets) {
-              if (!expected.includes(asset.name)) throw new Error(`No replacement for existing asset: ${asset.name}`);
-            }
             fs.writeFileSync('release-original.json', JSON.stringify({release, isLatest}, null, 2));
+            core.setOutput('mode', mode);
             core.setOutput('name', release.name ?? tag);
             core.setOutput('body', release.body ?? '');
-            core.setOutput('draft', String(release.draft));
             core.setOutput('prerelease', String(release.prerelease));
 
       - name: Back up original release metadata
@@ -228,31 +244,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Recreate replacement release as a draft
+      - name: Set release tag to the build commit
         if: inputs.replace_existing_release
         uses: actions/github-script@v9
-        env:
-          BUILD_SHA: ${{ needs.update-versions.outputs.commit_sha }}
+        with:
+          script: |
+            const ref = `tags/${process.env.RELEASE_TAG}`;
+            const sha = process.env.BUILD_SHA;
+            let object;
+            try {
+              ({data: {object}} = await github.rest.git.getRef({...context.repo, ref}));
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.git.createRef({...context.repo, ref: `refs/${ref}`, sha});
+            }
+            if (object && object.sha !== sha) {
+              await github.rest.git.updateRef({...context.repo, ref, sha, force: false});
+            }
+            const {data: {object: updated}} = await github.rest.git.getRef({...context.repo, ref});
+            if (updated.sha !== sha) throw new Error('Release tag does not point to the build commit');
+
+      - name: Restore missing release as a draft
+        if: steps.release-metadata.outputs.mode == 'restore'
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
             const {release} = JSON.parse(fs.readFileSync('release-original.json', 'utf8'));
-            try {
-              await github.rest.repos.deleteRelease({...context.repo, release_id: release.id});
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            let tagExists = true;
-            try {
-              await github.rest.git.getRef({...context.repo, ref: `tags/${release.tag_name}`});
-            } catch (error) {
-              if (error.status !== 404) throw error;
-              tagExists = false;
-            }
-            if (tagExists) await github.rest.git.deleteRef({...context.repo, ref: `tags/${release.tag_name}`});
-            await github.rest.git.createRef({
-              ...context.repo, ref: `refs/tags/${release.tag_name}`, sha: process.env.BUILD_SHA
-            });
             const {data: replacement} = await github.rest.repos.createRelease({
               ...context.repo, tag_name: release.tag_name, target_commitish: process.env.BUILD_SHA,
               name: release.name, body: release.body, draft: true, prerelease: release.prerelease,
@@ -260,12 +278,65 @@ jobs:
             });
             fs.writeFileSync('release-replacement.json', JSON.stringify({id: replacement.id}));
 
+      - name: Update installation packages on the existing release
+        if: steps.release-metadata.outputs.mode == 'update'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const {release} = JSON.parse(fs.readFileSync('release-original.json', 'utf8'));
+            const expected = JSON.parse(process.env.RELEASE_ASSETS);
+            const assets = {...context.repo, release_id: release.id};
+            const before = await github.paginate(github.rest.repos.listReleaseAssets, assets);
+
+            async function upload(file, name) {
+              const data = fs.readFileSync(file);
+              const {data: uploaded} = await github.rest.repos.uploadReleaseAsset({
+                ...assets, name, data,
+                headers: {'content-type': 'application/zip', 'content-length': data.length}
+              });
+              if (uploaded.state !== 'uploaded' || uploaded.size !== data.length) {
+                throw new Error(`Incomplete uploaded asset: ${name}`);
+              }
+              return uploaded;
+            }
+
+            const suffix = `${context.runId}-${process.env.GITHUB_RUN_ATTEMPT}`;
+            for (const name of expected) {
+              const file = `artifacts/${name}`;
+              const previous = before.find(asset => asset.name === name);
+              if (!previous) {
+                await upload(file, name);
+                continue;
+              }
+              const uploaded = await upload(file, `${name}.incoming-${suffix}`);
+              const oldAsset = {...context.repo, asset_id: previous.id};
+              const newAsset = {...context.repo, asset_id: uploaded.id};
+              let movedPrevious = false;
+              try {
+                await github.rest.repos.updateReleaseAsset({...oldAsset, name: `${name}.previous-${suffix}`});
+                movedPrevious = true;
+                await github.rest.repos.updateReleaseAsset({...newAsset, name});
+              } catch (error) {
+                if (movedPrevious) await github.rest.repos.updateReleaseAsset({...oldAsset, name});
+                await github.rest.repos.deleteReleaseAsset(newAsset);
+                throw error;
+              }
+              await github.rest.repos.deleteReleaseAsset(oldAsset);
+            }
+
+            const after = await github.paginate(github.rest.repos.listReleaseAssets, assets);
+            if (before.some(asset => !expected.includes(asset.name) && !after.some(current => current.id === asset.id && current.name === asset.name))) {
+              throw new Error('An unrelated release attachment changed during the update');
+            }
+
       - name: Publish The Release
+        if: steps.release-metadata.outputs.mode != 'update'
         uses: softprops/action-gh-release@v3
         with:
           token: "${{ secrets.GITHUB_TOKEN }}"
           prerelease: ${{ steps.release-metadata.outputs.prerelease == 'true' }}
-          draft: ${{ inputs.replace_existing_release || steps.release-metadata.outputs.draft == 'true' }}
+          draft: ${{ steps.release-metadata.outputs.mode == 'restore' }}
           tag_name: "V${{ needs.update-versions.outputs.version_name }}"
           target_commitish: ${{ needs.update-versions.outputs.commit_sha }}
           name: ${{ steps.release-metadata.outputs.name }}
@@ -274,24 +345,32 @@ jobs:
             artifacts/*.zip
           fail_on_unmatched_files: true
 
-      - name: Restore replacement release publication state
+      - name: Verify replacement and restore publication state if needed
         if: inputs.replace_existing_release
         uses: actions/github-script@v9
         env:
-          BUILD_SHA: ${{ needs.update-versions.outputs.commit_sha }}
+          RELEASE_MODE: ${{ steps.release-metadata.outputs.mode }}
         with:
           script: |
             const fs = require('fs');
             const {release, isLatest} = JSON.parse(fs.readFileSync('release-original.json', 'utf8'));
-            const {id} = JSON.parse(fs.readFileSync('release-replacement.json', 'utf8'));
-            const {data: replacement} = await github.rest.repos.getRelease({...context.repo, release_id: id});
-            const expected = ['android.zip', 'ios.zip', 'linux.zip', 'macOS-15.zip', 'windows.zip'];
-            if (expected.some(name => !replacement.assets.some(asset => asset.name === name && asset.size > 0 && asset.state === 'uploaded'))) {
-              throw new Error('Replacement assets are incomplete; leaving the release as a draft');
+            const restore = process.env.RELEASE_MODE === 'restore';
+            const id = restore ? JSON.parse(fs.readFileSync('release-replacement.json', 'utf8')).id : release.id;
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...context.repo, release_id: id});
+            const expected = JSON.parse(process.env.RELEASE_ASSETS);
+            if (expected.some(name => !assets.some(asset => asset.name === name && asset.size === fs.statSync(`artifacts/${name}`).size && asset.state === 'uploaded'))) {
+              throw new Error('Replacement assets are missing or incomplete');
             }
             const {data: tagRef} = await github.rest.git.getRef({...context.repo, ref: `tags/${release.tag_name}`});
             if (tagRef.object.sha !== process.env.BUILD_SHA) {
-              throw new Error('Release tag does not point to the build commit; leaving the release as a draft');
+              throw new Error('Release tag does not point to the build commit');
+            }
+            if (!restore) {
+              const {data: current} = await github.rest.repos.getRelease({...context.repo, release_id: id});
+              if (['name', 'body', 'draft', 'prerelease'].some(field => current[field] !== release[field])) {
+                throw new Error('Existing release metadata changed during the update');
+              }
+              return;
             }
             await github.rest.repos.updateRelease({
               ...context.repo, release_id: id, name: release.name, body: release.body,
