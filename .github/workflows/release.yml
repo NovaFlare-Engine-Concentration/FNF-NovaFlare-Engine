@@ -100,7 +100,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
           
   mobile-build:
-    name: "Mobile Build (macOS 14)"
+    name: "Mobile Build"
     needs: update-versions
     uses: ./.github/workflows/MobileBuild.yml
     with:
@@ -144,12 +144,6 @@ jobs:
           name: iOSBuild
           path: artifacts/
 
-      - name: Download macOS14 Build
-        uses: actions/download-artifact@v4
-        with:
-          name: macOSBuild-14
-          path: artifacts/
-
       - name: Download macOS15 Build
         uses: actions/download-artifact@v4
         with:
@@ -191,7 +185,7 @@ jobs:
             core.setOutput('prerelease', 'false');
             if (!replace) return;
 
-            const expected = ['android.zip', 'ios.zip', 'linux.zip', 'macOS-14.zip', 'macOS-15.zip', 'windows.zip'];
+            const expected = ['android.zip', 'ios.zip', 'linux.zip', 'macOS-15.zip', 'windows.zip'];
             for (const name of expected) {
               if (!fs.existsSync(`artifacts/${name}`) || fs.statSync(`artifacts/${name}`).size === 0) {
                 throw new Error(`Missing or empty replacement asset: ${name}`);
@@ -291,7 +285,7 @@ jobs:
             const {release, isLatest} = JSON.parse(fs.readFileSync('release-original.json', 'utf8'));
             const {id} = JSON.parse(fs.readFileSync('release-replacement.json', 'utf8'));
             const {data: replacement} = await github.rest.repos.getRelease({...context.repo, release_id: id});
-            const expected = ['android.zip', 'ios.zip', 'linux.zip', 'macOS-14.zip', 'macOS-15.zip', 'windows.zip'];
+            const expected = ['android.zip', 'ios.zip', 'linux.zip', 'macOS-15.zip', 'windows.zip'];
             if (expected.some(name => !replacement.assets.some(asset => asset.name === name && asset.size > 0 && asset.state === 'uploaded'))) {
               throw new Error('Replacement assets are incomplete; leaving the release as a draft');
             }
