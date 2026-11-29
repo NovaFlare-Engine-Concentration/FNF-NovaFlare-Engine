@@ -279,6 +279,11 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 
 	override function create()
 	{
+		// FPS 计数器是挂在舞台上的独立 Sprite（Main.fpsVar），不受相机影响，
+		// 位置固定在左上角(10,10)，跟本编辑器左上角的 File/Edit/View 面板叠在一起
+		if (Main.fpsVar != null)
+			Main.fpsVar.visible = false;
+
 		general.objects.screen.MouseEffect.enterEditor();
 		prepareChartLanes(PlayState.SONG);
 		if(Difficulty.list.length < 1) Difficulty.resetList();
@@ -5571,6 +5576,10 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 
 	override function destroy()
 	{
+		// 恢复成设置里的值，不要无条件置 true —— 用户可能本来就把 FPS 显示关着
+		if (Main.fpsVar != null)
+			Main.fpsVar.visible = ClientPrefs.data.showFPS;
+
 		general.objects.screen.MouseEffect.leaveEditor();
 		Note.globalRgbShaders = [];
 		games.backend.NoteTypesConfig.clearNoteTypesData();
