@@ -7,6 +7,7 @@ TouchMain => Toque Principal
 
 needMobileControl => Suporte a Controle Mobile
 controlsAlpha => Transparência dos Controles
+chartEditorPadSize => Tamanho dos botões do editor de charts
 
 
 TouchGame => Toque no Jogo

@@ -7,6 +7,7 @@ TouchMain => 触屏设置
 
 needMobileControl => 电脑可以使用触屏按键，如果电脑屏幕支持的话
 controlsAlpha => 按键透明度
+chartEditorPadSize => 谱面编辑器里虚拟按键的边长（像素）。调小能给中间的谱面网格让出更多空间，下次进入编辑器生效。
 
 
 TouchGame => 游戏内触屏按键设置

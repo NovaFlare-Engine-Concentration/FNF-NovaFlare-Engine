@@ -7,6 +7,7 @@ TouchMain => Touch Main
 
 needMobileControl => Mobile Control Support
 controlsAlpha => Controls Alpha
+chartEditorPadSize => Chart Editor Pad Size
 
 
 TouchGame => Touch Game

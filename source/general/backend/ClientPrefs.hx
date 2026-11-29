@@ -145,6 +145,7 @@ import general.shaders.MobileShaderConverter;
 	public var hitboxLocation:String = 'Bottom';
 	public var controlsAlpha:Float = 0.6;
 	public var playControlsAlpha:Float = 0.2;
+	public var chartEditorPadSize:Int = 96; // 谱面编辑器虚拟按键边长(px)
 	public var hideHitboxHints:Bool = false;
 
 	public var extraKey:Int = 4;

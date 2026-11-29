@@ -25,6 +25,8 @@ import scripts.lua.ModchartSprite;
 import games.objects.Character;
 import games.backend.StageData;
 
+import developer.editors.psych104.PreloadListSubState;
+
 class StageEditorState extends MusicBeatState implements PsychUIEventHandler.PsychUIEvent
 {
 	final minZoom = 0.1;
@@ -215,7 +217,16 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 			if (!list.exists(character))
 				stageSprites.push(new StageEditorMetaSprite({type: character}, Reflect.field(this, character)));
 
+		applyStageCameras();
 		updateSpriteListRadio();
+	}
+
+	/** 舞台对象只归 camGame 渲染，否则 camHUD 会再画一份。 */
+	function applyStageCameras():Void
+	{
+		for (meta in stageSprites)
+			if (meta != null && meta.sprite != null)
+				meta.sprite.cameras = [camGame];
 	}
 
 	var spriteListRadioGroup:PsychUIRadioGroup;
@@ -479,11 +490,15 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 		tab_group.add(buttonDelete);
 	}
 
-	function showError(txt:String)
+	function showOutput(txt:String, isError:Bool = false)
 	{
+		errorTxt.color = isError ? FlxColor.RED : FlxColor.WHITE;
 		errorTxt.text = txt;
 		errorTime = 3;
 	}
+
+	function showError(txt:String)
+		showOutput(txt, true);
 
 	var createPopup:FlxSpriteGroup;
 
@@ -520,6 +535,7 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 		var num:Int = Std.int(Math.max(0,
 			Math.min(spriteListRadioGroup.labels.length, spriteListRadioGroup.labels.length - spriteListRadioGroup.checked - 1 + insertOffset)));
 		stageSprites.insert(num, meta);
+		applyStageCameras();
 		updateSpriteListRadio();
 		createPopup.visible = createPopup.active = false;
 		spriteListRadioGroup.checked = spriteListRadioGroup.labels.length - num - 1;
@@ -1060,6 +1076,48 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 		var objX = 10;
 		var objY = 20;
+
+		var openPreloadButton:PsychUIButton = new PsychUIButton(objX, objY, 'Preload List', function()
+		{
+			var lockedList:Array<String> = [];
+			var currentMap:Map<String, LoadFilters> = [];
+			for (spr in stageSprites)
+			{
+				if (spr == null || StageData.reservedNames.contains(spr.type)) continue;
+
+				switch (spr.type)
+				{
+					case 'sprite', 'animatedSprite':
+						if (spr.image != null && spr.image.length > 0 && !lockedList.contains(spr.image))
+							lockedList.push(spr.image);
+				}
+			}
+
+			if (stageJson.preload != null)
+			{
+				for (field in Reflect.fields(stageJson.preload))
+				{
+					if (!currentMap.exists(field) && !lockedList.contains(field))
+						currentMap.set(field, Reflect.field(stageJson.preload, field));
+				}
+			}
+
+			destroySubStates = true;
+			openSubState(new PreloadListSubState(function(newSave:Map<String, LoadFilters>)
+			{
+				var len:Int = 0;
+				for (name in newSave.keys())
+					len++;
+
+				stageJson.preload = {};
+				for (key => value in newSave)
+					Reflect.setField(stageJson.preload, key, value);
+				unsavedProgress = true;
+				showOutput('Saved new Preload List with $len files/folders!');
+			}, lockedList, currentMap));
+		});
+		tab_group.add(openPreloadButton);
+		objY += 60;
 
 		function setMetaData(data:String, char:String)
 		{

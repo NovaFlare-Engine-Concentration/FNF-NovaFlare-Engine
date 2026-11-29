@@ -7,6 +7,7 @@ TouchMain => Toque - Principal
 
 needMobileControl => Suporte a controle por toque
 controlsAlpha => Transparência dos controles
+chartEditorPadSize => Comprimento do lado em pixels dos botões do editor de charts. Valores menores deixam mais espaço para a grade. Aplica-se ao reabrir o editor.
 
 
 TouchGame => Toque - Jogo

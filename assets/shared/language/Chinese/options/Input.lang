@@ -7,6 +7,7 @@ TouchMain => 触屏设置
 
 needMobileControl => 触屏支持
 controlsAlpha => 按键透明度
+chartEditorPadSize => 谱面编辑器按键大小
 
 
 TouchGame => 游戏内触屏

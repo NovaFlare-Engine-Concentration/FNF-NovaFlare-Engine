@@ -23,6 +23,9 @@ class InputGroup extends OptionCata
 
 		var option:Option = new Option(this, 'controlsAlpha', FLOAT, [0, 1, 1]);
 		addOption(option);
+
+		var option:Option = new Option(this, 'chartEditorPadSize', INT, [64, 120, 'px']);
+		addOption(option);
 		
 		/////--TouchGame--\\\\\
 
