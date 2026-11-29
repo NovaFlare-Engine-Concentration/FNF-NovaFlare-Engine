@@ -879,7 +879,7 @@ class FreeplayState extends MusicBeatState
 		detailSongName.text = selectedRect.songNameSt;
 		detailMusican.text = selectedRect.songMusican;
 		detailPlayText.text = Std.string(Highscore.getPlayCount(selectedRect.songNameSt, difficulty));
-		detailBpmText.text = Std.string(song.bpm);
+		detailBpmText.text = formatBpmText(song);
 		detailMapper.text = 'Rate ' + Std.string(diffCalc) + ' mapped by ' + charter;
 		detailMapper.color = detailRate.getColorByValue(diffCalc / 10);
 		detailRate.setRate(diffCalc);
@@ -927,6 +927,38 @@ class FreeplayState extends MusicBeatState
 
 		if (difficulty >= 0 && difficulty < Difficulty.list.length)
 			loadReplaysForCurrentSong();
+	}
+
+	// 变速谱面显示 最低~最高(谱面bpm)，无变速时只显示谱面 bpm。
+	// 基础 bpm 也参与 min/max：谱面以 song.bpm 起步，中途 changeBPM 段切到别的值，
+	// 区间要覆盖实际出现过的所有速度，只取变速段会漏掉起步速度。
+	function formatBpmText(song:SwagSong):String
+	{
+		if (song == null) return 'N/A';
+
+		var baseBpm:Float = song.bpm;
+		var minBpm:Float = baseBpm;
+		var maxBpm:Float = baseBpm;
+		if (song.notes != null)
+		{
+			for (sec in song.notes)
+			{
+				if (sec == null || sec.changeBPM != true) continue;
+				var secBpm:Null<Float> = sec.bpm;
+				if (secBpm == null || secBpm <= 0) continue;
+				if (secBpm < minBpm) minBpm = secBpm;
+				if (secBpm > maxBpm) maxBpm = secBpm;
+			}
+		}
+
+		if (minBpm >= maxBpm) return formatBpmValue(baseBpm);
+		return formatBpmValue(minBpm) + '~' + formatBpmValue(maxBpm) + '(' + formatBpmValue(baseBpm) + ')';
+	}
+
+	inline function formatBpmValue(bpm:Float):String
+	{
+		var rounded:Int = Math.round(bpm);
+		return (Math.abs(bpm - rounded) < 0.001) ? Std.string(rounded) : Std.string(bpm);
 	}
 
 	var allowPlayMusic:Bool = true;
