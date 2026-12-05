@@ -87,21 +87,9 @@ class CustomSubstate extends MusicBeatSubstate
 
 	override function update(elapsed:Float)
 	{
-		final scriptElapsed = general.backend.NovaFlareGame.scriptElapsedForUpdate(elapsed);
-		if (scriptElapsed != null) PlayState.instance.callOnScripts('onCustomSubstateUpdate', [name, scriptElapsed]);
+		PlayState.instance.callOnScripts('onCustomSubstateUpdate', [name, elapsed]);
 		super.update(elapsed);
-		if (scriptElapsed != null) PlayState.instance.callOnScripts('onCustomSubstateUpdatePost', [name, scriptElapsed]);
-	}
-
-	override public function drawUpdate(elapsed:Float):Void
-	{
-		final runScriptUpdate = general.backend.NovaFlareGame.scriptUpdateActive;
-		final scriptElapsed = general.backend.NovaFlareGame.scriptUpdateElapsed;
-		if (runScriptUpdate)
-			PlayState.instance.callOnScripts('onCustomSubstateUpdate', [name, scriptElapsed]);
-		super.drawUpdate(elapsed);
-		if (runScriptUpdate)
-			PlayState.instance.callOnScripts('onCustomSubstateUpdatePost', [name, scriptElapsed]);
+		PlayState.instance.callOnScripts('onCustomSubstateUpdatePost', [name, elapsed]);
 	}
 
 	override function destroy()

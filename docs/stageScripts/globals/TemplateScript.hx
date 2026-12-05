@@ -67,15 +67,15 @@ function onGameStart() {}
 function onGameStartPost() {}
 
 /**
- * 脚本可随游戏更新或实际绘制。帧率上限大于零时限制回调频率，elapsed 包含跳过的游戏时间。
- * Follows updates or drawing. A positive rate caps callbacks, and elapsed includes skipped game time.
+ * 在每次游戏更新前调用。
+ * Runs before each game update.
  * @param elapsed 当前更新经过的游戏秒数，已计入时间倍率 - Scaled game seconds for this update
  */
 function onUpdate(elapsed:Float) {}
 
 /**
- * 在同一次脚本更新后调用。
- * Runs after the matching script update.
+ * 在同一次游戏更新后调用。
+ * Runs after the same game update.
  * @param elapsed 与同一次 onUpdate 相同 - Same elapsed value as onUpdate for this tick
  */
 function onUpdatePost(elapsed:Float) {}

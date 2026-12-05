@@ -1,0 +1,469 @@
+diff --git a/project/Build.xml b/project/Build.xml
+--- a/project/Build.xml
++++ b/project/Build.xml
+@@ -325,6 +325,9 @@
+ 			<depend name="include/graphics/RenderThread.h" />
+ 		</file>
+ 		<file name="src/graphics/FrameTimeline.cpp" />
++		<file name="src/graphics/GpuFrameUsage.cpp">
++			<depend name="include/graphics/GpuFrameUsage.h" />
++		</file>
+ 		<file name="src/graphics/AndroidPerformanceHints.cpp" if="android" />
+ 		<file name="src/graphics/SharedBufferManager.cpp" />
+ 		<file name="src/graphics/PerformanceMonitor.cpp" />
+diff --git a/project/src/ExternalInterface.cpp b/project/src/ExternalInterface.cpp
+--- a/project/src/ExternalInterface.cpp
++++ b/project/src/ExternalInterface.cpp
+@@ -15,6 +15,7 @@
+ #include <graphics/utils/ImageDataUtil.h>
+ #include <graphics/Image.h>
+ #include <graphics/ImageBuffer.h>
++#include <graphics/GpuFrameUsage.h>
+ #include <graphics/RenderEvent.h>
+ #include <media/containers/OGG.h>
+ #include <media/containers/WAV.h>
+@@ -3181,6 +3182,13 @@
+ 
+ 		RenderEvent::callback = new ValuePointer (callback);
+ 		RenderEvent::eventObject = new ValuePointer (eventObject);
++
++	}
++
++
++	value lime_novaflare_gpu_usage (value enabled) {
++
++		return alloc_float (GpuFrameUsage::Read (val_bool (enabled)));
+ 
+ 	}
+ 
+@@ -4582,6 +4590,7 @@
+ 	DEFINE_PRIME2 (lime_lzma_decompress);
+ 	DEFINE_PRIME2v (lime_mouse_event_manager_register);
+ 	DEFINE_PRIME1v (lime_neko_execute);
++	DEFINE_PRIM (lime_novaflare_gpu_usage, 1);
+ 	DEFINE_PRIME2v (lime_orientation_event_manager_register);
+ 	DEFINE_PRIME3 (lime_png_decode_bytes);
+ 	DEFINE_PRIME3 (lime_png_decode_file);
+diff --git a/project/src/backend/sdl/SDLApplication.cpp b/project/src/backend/sdl/SDLApplication.cpp
+--- a/project/src/backend/sdl/SDLApplication.cpp
++++ b/project/src/backend/sdl/SDLApplication.cpp
+@@ -4,6 +4,7 @@
+ #include "SDLJoystick.h"
+ #include <graphics/RenderThread.h>
+ #include <graphics/FrameTimeline.h>
++#include <graphics/GpuFrameUsage.h>
+ #include <graphics/AndroidPerformanceHints.h>
+ #include "../../graphics/opengl/OpenGLBindings.h"
+ #include <system/System.h>
+@@ -57,6 +58,17 @@
+ 		BeginTimelinePhase();
+ 		if (!OpenGLBindings::isMultiThreaded)
+ 			FrameTimeline::BeginGpu(FrameTimeline::CurrentRender());
++		if (GpuFrameUsage::IsEnabled()) {
++			static bool previousOwnerWasWorker = threaded;
++			if (previousOwnerWasWorker != threaded) {
++				GpuFrameUsage::Invalidate();
++				previousOwnerWasWorker = threaded;
++			}
++			if (threaded)
++				OpenGLBindings::renderThread->PushCommand([]() { GpuFrameUsage::BeginFrame(); });
++			else
++				GpuFrameUsage::BeginFrame();
++		}
+ 		RenderEvent::Dispatch(event);
+ 		FrameTimeline::EndRender();
+ 		AndroidPerformanceHints::EndRender();
+diff --git a/project/src/backend/sdl/SDLWindow.cpp b/project/src/backend/sdl/SDLWindow.cpp
+--- a/project/src/backend/sdl/SDLWindow.cpp
++++ b/project/src/backend/sdl/SDLWindow.cpp
+@@ -4,6 +4,7 @@
+ #include "../../graphics/opengl/OpenGL.h"
+ #include "../../graphics/opengl/OpenGLBindings.h"
+ #include <graphics/FrameTimeline.h>
++#include <graphics/GpuFrameUsage.h>
+ #include <graphics/AndroidPerformanceHints.h>
+ #include <cstdio>
+ #include <cstring>
+@@ -26,6 +27,7 @@
+ 
+ 	bool SDLWindow::SetGLContext(SDL_GLContext restoredContext) {
+ 		if (renderThread.IsRunning() && !renderThread.SetContext(restoredContext)) return false;
++		if (context != restoredContext) GpuFrameUsage::ContextChanged();
+ 		context = restoredContext;
+ 		return true;
+ 	}
+@@ -49,6 +51,7 @@
+ 	}
+ 
+ 	void SDLWindow::PauseRendering() {
++		GpuFrameUsage::Invalidate();
+ 		// SDL saves the context on its event thread before Java destroys the surface.
+ 		for (auto window : windows) {
+ 			if (!window->sdlWindow || !window->context) continue;
+@@ -133,6 +136,7 @@
+ 	}
+ 
+ 	void SDLWindow::OnRenderDeviceReset() {
++		GpuFrameUsage::Invalidate();
+ 		SDL_Window* currentWindow = SDL_GL_GetCurrentWindow();
+ 		SDL_GLContext currentContext = SDL_GL_GetCurrentContext();
+ 		if (!currentWindow || !currentContext) return;
+@@ -553,6 +557,7 @@
+ 
+ 
+ 	static void SwapGLWindow(SDL_Window* window, const RenderThread& thread, std::uint64_t frame) {
++		GpuFrameUsage::BeforeSwap(window);
+ 		if (frame) {
+ 			FrameTimeline::EndGpu(frame);
+ 			static thread_local SDL_GLContext reportedContext = nullptr;
+@@ -574,11 +579,12 @@
+ 			}
+ 			FrameTimeline::Span duration("sdl_gl_swap", frame);
+ 			SDL_GL_SwapWindow(window);
+-			return;
+-		}
+-		AndroidPerformanceHints::BeforeSwap();
+-		SDL_GL_SwapWindow(window);
+-		AndroidPerformanceHints::AfterSwap();
++		} else {
++			AndroidPerformanceHints::BeforeSwap();
++			SDL_GL_SwapWindow(window);
++			AndroidPerformanceHints::AfterSwap();
++		}
++		GpuFrameUsage::AfterSwap(window);
+ 	}
+ 
+ 	void SDLWindow::ContextFlip () {
+diff --git a/project/include/graphics/GpuFrameUsage.h b/project/include/graphics/GpuFrameUsage.h
+new file mode 100644
+--- /dev/null
++++ b/project/include/graphics/GpuFrameUsage.h
+@@ -0,0 +1,20 @@
++#ifndef LIME_GRAPHICS_GPU_FRAME_USAGE_H
++#define LIME_GRAPHICS_GPU_FRAME_USAGE_H
++
++struct SDL_Window;
++
++namespace lime {
++namespace GpuFrameUsage {
++
++    double Read(bool enabled);
++    bool IsEnabled();
++    void Invalidate();
++    void ContextChanged();
++    void BeginFrame();
++    void BeforeSwap(SDL_Window* window);
++    void AfterSwap(SDL_Window* window);
++
++}
++}
++
++#endif
+diff --git a/project/src/graphics/GpuFrameUsage.cpp b/project/src/graphics/GpuFrameUsage.cpp
+new file mode 100644
+--- /dev/null
++++ b/project/src/graphics/GpuFrameUsage.cpp
+@@ -0,0 +1,303 @@
++#include <graphics/GpuFrameUsage.h>
++
++#if defined(LIME_SDL) && defined(LIME_OPENGL) && !defined(EMSCRIPTEN)
++
++#include <SDL.h>
++#include <SDL_opengl.h>
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++
++namespace lime {
++namespace GpuFrameUsage {
++namespace {
++
++    using Clock = std::chrono::steady_clock;
++    constexpr auto SampleSpacing = std::chrono::milliseconds(16);
++    constexpr auto SampleLifetime = std::chrono::milliseconds(500);
++    constexpr std::size_t QueryCapacity = 8;
++    constexpr std::uint32_t SessionMask = 0xffff;
++    constexpr double PercentScale = 100;
++    constexpr unsigned int Timestamp = 0x8E28;
++    constexpr unsigned int CounterBits = 0x8864;
++    constexpr unsigned int Result = 0x8866;
++    constexpr unsigned int ResultAvailable = 0x8867;
++    constexpr unsigned int GpuDisjoint = 0x8FBB;
++
++    // The low bit enables sampling. Every change invalidates work from the previous session.
++    std::atomic<std::uint32_t> session{0};
++    std::atomic<std::uint32_t> contextRevision{0};
++    std::atomic<std::uint64_t> latestSample{0};
++
++    std::uint32_t Milliseconds(Clock::time_point time) {
++        return static_cast<std::uint32_t>(
++            std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch()).count());
++    }
++
++    void Publish(std::uint32_t sampleSession, Clock::time_point frameEnd, double ratio) {
++        if (session.load(std::memory_order_acquire) != sampleSession) return;
++        // Publish the frame time, session and hundredths of a percent together.
++        const auto percent = static_cast<std::uint64_t>(std::min(10000.0, ratio * 10000.0 + 0.5));
++        const auto sample = (static_cast<std::uint64_t>(Milliseconds(frameEnd)) << 32)
++            | (static_cast<std::uint64_t>(sampleSession & SessionMask) << 16) | percent;
++        latestSample.store(sample, std::memory_order_release);
++    }
++
++    template<typename Procedure>
++    Procedure LoadProcedure(const char* name) {
++        return reinterpret_cast<Procedure>(SDL_GL_GetProcAddress(name));
++    }
++
++    class FrameQueries {
++    public:
++        void Begin();
++        void Finish(SDL_Window* swapWindow);
++        void Presented(SDL_Window* swapWindow);
++
++    private:
++        using CreateQueries = void (APIENTRY*)(int, unsigned int*);
++        using QueryCounter = void (APIENTRY*)(unsigned int, unsigned int);
++        using QueryParameter = void (APIENTRY*)(unsigned int, unsigned int, int*);
++        using QueryResult = void (APIENTRY*)(unsigned int, unsigned int, std::uint64_t*);
++        using GetInteger = void (APIENTRY*)(unsigned int, int*);
++
++        struct Query {
++            unsigned int begin = 0;
++            unsigned int end = 0;
++            double frameNanos = 0;
++            Clock::time_point frameEnd{};
++        };
++
++        bool Load();
++        bool ConsumeDisjointFlag();
++        void ReadReady(Clock::time_point now);
++        void FinishActive();
++        void ResetSession(std::uint32_t currentSession);
++        void Accumulate(const Query& query, std::uint64_t elapsed);
++
++        std::array<Query, QueryCapacity> queries{};
++        std::size_t head = 0;
++        std::size_t pending = 0;
++        Query* active = nullptr;
++        Query* awaitingSwap = nullptr;
++        SDL_GLContext context = nullptr;
++        SDL_Window* window = nullptr;
++        std::uint32_t revision = 0;
++        std::uint32_t currentSession = 0;
++        Clock::time_point previousSwap{};
++        Clock::time_point nextSample{};
++        double averageGpuNanos = 0;
++        double averageFrameNanos = 0;
++        bool hasSample = false;
++        QueryCounter counter = nullptr;
++        QueryParameter availability = nullptr;
++        QueryResult result = nullptr;
++        GetInteger getDisjoint = nullptr;
++    };
++
++    bool FrameQueries::Load() {
++        int profile = 0;
++        SDL_GL_GetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, &profile);
++        const bool embedded = (profile & SDL_GL_CONTEXT_PROFILE_ES) != 0;
++        if (embedded) {
++            if (!SDL_GL_ExtensionSupported("GL_EXT_disjoint_timer_query")) return false;
++        } else {
++            int major = 0;
++            int minor = 0;
++            SDL_GL_GetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, &major);
++            SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &minor);
++            if (major < 4 && (major < 3 || minor < 3) && !SDL_GL_ExtensionSupported("GL_ARB_timer_query"))
++                return false;
++        }
++
++        const auto create = LoadProcedure<CreateQueries>(embedded ? "glGenQueriesEXT" : "glGenQueries");
++        const auto parameter = LoadProcedure<QueryParameter>(embedded ? "glGetQueryivEXT" : "glGetQueryiv");
++        counter = LoadProcedure<QueryCounter>(embedded ? "glQueryCounterEXT" : "glQueryCounter");
++        availability = LoadProcedure<QueryParameter>(embedded ? "glGetQueryObjectivEXT" : "glGetQueryObjectiv");
++        result = LoadProcedure<QueryResult>(embedded ? "glGetQueryObjectui64vEXT" : "glGetQueryObjectui64v");
++        getDisjoint = embedded ? LoadProcedure<GetInteger>("glGetIntegerv") : nullptr;
++        if (!create || !parameter || !counter || !availability || !result || (embedded && !getDisjoint)) return false;
++
++        int counterBits = 0;
++        parameter(Timestamp, CounterBits, &counterBits);
++        if (!counterBits) return false;
++        std::array<unsigned int, 2 * QueryCapacity> names{};
++        create(static_cast<int>(names.size()), names.data());
++        if (std::find(names.begin(), names.end(), 0u) != names.end()) return false;
++        for (std::size_t index = 0; index < queries.size(); ++index) {
++            queries[index].begin = names[index * 2];
++            queries[index].end = names[index * 2 + 1];
++        }
++        return true;
++    }
++
++    void FrameQueries::ResetSession(std::uint32_t newSession) {
++        currentSession = newSession;
++        awaitingSwap = nullptr;
++        previousSwap = {};
++        nextSample = {};
++        averageGpuNanos = 0;
++        averageFrameNanos = 0;
++        hasSample = false;
++        for (auto& query : queries) query.frameNanos = 0;
++    }
++
++    bool FrameQueries::ConsumeDisjointFlag() {
++        int disjoint = 0;
++        if (getDisjoint) getDisjoint(GpuDisjoint, &disjoint);
++        return disjoint != 0;
++    }
++
++    void FrameQueries::Begin() {
++        const auto current = session.load(std::memory_order_acquire);
++        if (!(current & 1)) return;
++        const auto newContext = SDL_GL_GetCurrentContext();
++        if (!newContext) return;
++        const auto newRevision = contextRevision.load(std::memory_order_acquire);
++        if (newContext != context || newRevision != revision) {
++            *this = FrameQueries{};
++            context = newContext;
++            window = SDL_GL_GetCurrentWindow();
++            revision = newRevision;
++            Load();
++        }
++        if (!queries.front().end) return;
++        if (current != currentSession) {
++            ResetSession(current);
++            ConsumeDisjointFlag();
++        }
++
++        // A previous render callback did not swap. Retire its query without reporting it.
++        awaitingSwap = nullptr;
++        FinishActive();
++        const auto now = Clock::now();
++        if (now < nextSample) return;
++
++        ReadReady(now);
++        nextSample = now + SampleSpacing;
++        if (pending == queries.size()) return;
++        active = &queries[(head + pending) % queries.size()];
++        active->frameNanos = 0;
++        counter(active->begin, Timestamp);
++    }
++
++    void FrameQueries::ReadReady(Clock::time_point now) {
++        while (pending) {
++            auto& query = queries[head];
++            int ready = 0;
++            availability(query.end, ResultAvailable, &ready);
++            if (!ready) return;
++            if (query.frameNanos > 0 && now - query.frameEnd < SampleLifetime) {
++                // A ready result may still span a GLES GPU clock discontinuity.
++                if (ConsumeDisjointFlag()) {
++                    Invalidate();
++                    ResetSession(session.load(std::memory_order_acquire));
++                } else {
++                    std::uint64_t start = 0;
++                    std::uint64_t end = 0;
++                    result(query.begin, Result, &start);
++                    result(query.end, Result, &end);
++                    if (end >= start) Accumulate(query, end - start);
++                }
++            }
++            head = (head + 1) % queries.size();
++            --pending;
++        }
++    }
++
++    void FrameQueries::Accumulate(const Query& query, std::uint64_t elapsed) {
++        const double gpuNanos = static_cast<double>(elapsed);
++        if (!hasSample) {
++            averageGpuNanos = gpuNanos;
++            averageFrameNanos = query.frameNanos;
++            hasSample = true;
++            return;
++        }
++        averageGpuNanos += (gpuNanos - averageGpuNanos) * 0.25;
++        averageFrameNanos += (query.frameNanos - averageFrameNanos) * 0.25;
++        Publish(currentSession, query.frameEnd, averageGpuNanos / averageFrameNanos);
++    }
++
++    void FrameQueries::FinishActive() {
++        if (!active) return;
++        counter(active->end, Timestamp);
++        ++pending;
++        active = nullptr;
++    }
++
++    void FrameQueries::Finish(SDL_Window* swapWindow) {
++        if (!active || window != swapWindow || context != SDL_GL_GetCurrentContext()
++            || revision != contextRevision.load(std::memory_order_acquire)) return;
++        awaitingSwap = active;
++        FinishActive();
++    }
++
++    void FrameQueries::Presented(SDL_Window* swapWindow) {
++        if (window != swapWindow || currentSession != session.load(std::memory_order_acquire)) return;
++        const auto now = Clock::now();
++        const auto interval = now - previousSwap;
++        if (previousSwap != Clock::time_point{} && interval < SampleLifetime) {
++            if (awaitingSwap) {
++                awaitingSwap->frameNanos = std::chrono::duration<double, std::nano>(interval).count();
++                awaitingSwap->frameEnd = now;
++            }
++        } else {
++            hasSample = false;
++        }
++        awaitingSwap = nullptr;
++        previousSwap = now;
++    }
++
++    thread_local FrameQueries frameQueries;
++}
++
++double Read(bool enabled) {
++    auto current = session.load(std::memory_order_acquire);
++    if (bool(current & 1) != enabled)
++        current = session.fetch_add(1, std::memory_order_acq_rel) + 1;
++    if (!enabled) return -1;
++    const auto sample = latestSample.load(std::memory_order_acquire);
++    if (!sample || ((sample >> 16) & SessionMask) != (current & SessionMask)) return -1;
++    const auto age = Milliseconds(Clock::now()) - static_cast<std::uint32_t>(sample >> 32);
++    return age < SampleLifetime.count() ? static_cast<double>(sample & 0xffff) / PercentScale : -1;
++}
++
++bool IsEnabled() {
++    return (session.load(std::memory_order_acquire) & 1) != 0;
++}
++
++void Invalidate() {
++    session.fetch_add(2, std::memory_order_acq_rel);
++}
++
++void ContextChanged() {
++    contextRevision.fetch_add(1, std::memory_order_release);
++    Invalidate();
++}
++
++void BeginFrame() { frameQueries.Begin(); }
++void BeforeSwap(SDL_Window* window) { frameQueries.Finish(window); }
++void AfterSwap(SDL_Window* window) {
++    if (IsEnabled()) frameQueries.Presented(window);
++}
++
++}
++}
++
++#else
++
++namespace lime {
++namespace GpuFrameUsage {
++    double Read(bool) { return -1; }
++    bool IsEnabled() { return false; }
++    void Invalidate() {}
++    void ContextChanged() {}
++    void BeginFrame() {}
++    void BeforeSwap(SDL_Window*) {}
++    void AfterSwap(SDL_Window*) {}
++}
++}
++
++#endif

@@ -35,6 +35,17 @@ class NoteSkinStyle
 	// legacy 体系的第二级回退就是这两张：images/NOTE_assets.png、images/noteSplashes.png。
 	public static inline var LEGACY_NOTE_SKIN:String = 'NOTE_assets';
 	public static inline var LEGACY_SPLASH_SKIN:String = 'noteSplashes';
+	static inline final PIXEL_PREFIX:String = 'pixelUI/';
+
+	public static function pixelBase(skin:String):String
+	{
+		return skin != null && skin.startsWith(PIXEL_PREFIX) ? skin.substr(PIXEL_PREFIX.length) : skin;
+	}
+
+	public static function pixelKey(skin:String):String
+	{
+		return skin == null || skin.length == 0 ? skin : PIXEL_PREFIX + pixelBase(skin);
+	}
 
 	/**
 	 * images/&lt;skin&gt;.png 是否存在。回退链靠它判断"这一级能不能用"。
@@ -45,8 +56,8 @@ class NoteSkinStyle
 	{
 		if (skin == null || skin.length < 1) return false;
 		var usePixel:Bool = (pixel == null) ? PlayState.isPixelStage : pixel;
-		var prefix:String = usePixel ? 'pixelUI/' : '';
-		return Paths.fileExists('images/$prefix$skin.png', IMAGE);
+		var key:String = usePixel ? pixelKey(skin) : skin;
+		return Paths.fileExists('images/$key.png', IMAGE);
 	}
 
 	/** 设置值 → 'auto' / 'legacy' / 'new'。认不出来（老存档 / 手改的 json）一律按 auto。 */

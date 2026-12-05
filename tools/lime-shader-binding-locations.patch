@@ -1,0 +1,103 @@
+diff --git a/include.xml b/include.xml
+index aa34cb1..326dac4 100644
+--- a/include.xml
++++ b/include.xml
+@@ -13,6 +13,7 @@
+ 	<define name="lime-cairo" if="native" />
+ 	<define name="lime-canvas" if="html5" />
+ 	<define name="lime-cffi" if="native" />
++	<haxedef name="novaflare_shader_binding_locations" if="cpp" />
+ 	<define name="lime-curl" unless="lime-console || lime-switch || emscripten || flash || html5" />
+ 	<define name="lime-dom" if="html5" />
+ 	<define name="lime-harfbuzz" if="native" />
+diff --git a/project/src/graphics/opengl/OpenGLBindings.cpp b/project/src/graphics/opengl/OpenGLBindings.cpp
+--- a/project/src/graphics/opengl/OpenGLBindings.cpp
++++ b/project/src/graphics/opengl/OpenGLBindings.cpp
+@@ -6030,6 +6030,56 @@
+ 		return 0;
+ 		#endif
+ 
++	}
++
++
++	value lime_gl_get_shader_binding_locations (int program, value names, int uniformCount) {
++
++		if (!val_is_array (names)) return alloc_null ();
++		const int count = val_array_size (names);
++		if (uniformCount < 0 || uniformCount > count) return alloc_null ();
++
++		std::vector<std::string> bindingNames;
++		bindingNames.reserve (count);
++		for (int index = 0; index < count; ++index) {
++			value name = val_array_i (names, index);
++			if (!val_is_string (name)) return alloc_null ();
++			bindingNames.emplace_back (val_string (name));
++		}
++
++		struct QueryResult {
++			bool completed = false;
++			std::vector<GLint> locations;
++		};
++
++		const auto query = [program, uniformCount, &bindingNames] () {
++			QueryResult result;
++			result.completed = true;
++			if (!glIsProgram (program)) return result;
++			GLint linked = GL_FALSE;
++			glGetProgramiv (program, GL_LINK_STATUS, &linked);
++			if (linked != GL_TRUE) return result;
++
++			result.locations.reserve (bindingNames.size ());
++			for (size_t index = 0; index < bindingNames.size (); ++index) {
++				const char* name = bindingNames[index].c_str ();
++				result.locations.push_back (index < static_cast<size_t> (uniformCount)
++					? glGetUniformLocation (program, name) : glGetAttribLocation (program, name));
++			}
++			return result;
++		};
++
++		const QueryResult result = OpenGLBindings::renderThread && OpenGLBindings::isMultiThreaded
++			? OpenGLBindings::renderThread->RunCommandAndWaitOr<QueryResult> (__func__, query, QueryResult ())
++			: query ();
++		if (!result.completed) return alloc_null ();
++
++		const int size = static_cast<int> (result.locations.size ());
++		value locations = alloc_array (size);
++		for (int index = 0; index < size; ++index) {
++			val_array_set_i (locations, index, alloc_int (result.locations[index]));
++		}
++		return locations;
+ 	}
+ 
+ 
+@@ -9539,6 +9589,7 @@
+ 	DEFINE_PRIME2 (lime_gl_get_uniformui);
+ 	DEFINE_PRIME3v (lime_gl_get_uniformuiv);
+ 	DEFINE_PRIME2 (lime_gl_get_uniform_block_index);
++	DEFINE_PRIME3 (lime_gl_get_shader_binding_locations);
+ 	DEFINE_PRIME2 (lime_gl_get_uniform_location);
+ 	DEFINE_PRIME2 (lime_gl_get_vertex_attribf);
+ 	DEFINE_PRIME3v (lime_gl_get_vertex_attribfv);
+diff --git a/src/lime/_internal/backend/native/NativeCFFI.hx b/src/lime/_internal/backend/native/NativeCFFI.hx
+--- a/src/lime/_internal/backend/native/NativeCFFI.hx
++++ b/src/lime/_internal/backend/native/NativeCFFI.hx
+@@ -109,6 +109,19 @@
+ 	private static var queueShaderParams:Dynamic;
+ 	private static var writeShaderParams:Dynamic;
+ 	private static var shaderParamsResolved = false;
++	private static var shaderBindingLookup:Dynamic;
++	private static var shaderBindingLookupResolved = false;
++
++	@:noCompletion public static function getShaderBindingLookup():Dynamic
++	{
++		if (!CFFI.enabled) return null;
++		if (!shaderBindingLookupResolved)
++		{
++			shaderBindingLookupResolved = true;
++			shaderBindingLookup = loadOptionalGLBinding("lime_gl_get_shader_binding_locations", 3);
++		}
++		return shaderBindingLookup;
++	}
+ 
+ 	@:noCompletion public static function tryQueueUniformMatrix(location:Int, dimension:Int, values:Array<Float>):Bool
+ 	{

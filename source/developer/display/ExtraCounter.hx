@@ -8,6 +8,7 @@ class ExtraCounter extends Sprite
 	public var bgSprite:FPSBG;
 
 	public var graphMonitor:GraphMonitor;
+	final usageReadout:UsageReadout;
 
 	public function new(x:Float = 10, y:Float = 10)
 	{
@@ -33,12 +34,13 @@ class ExtraCounter extends Sprite
 			addChild(label);
 		}
 
-		graphMonitor = new GraphMonitor(0, 0, 350, 200);
+		usageReadout = new UsageReadout(bgSprite.width, 19);
+		usageReadout.y = 72;
+		addChild(usageReadout);
+
+		graphMonitor = new GraphMonitor(0, 0, 350, 232);
 		graphMonitor.setBackground(FlxColor.fromRGB(100, 100, 100, 255), 0.3);
 		graphMonitor.maxHistory = 40;
-
-		graphMonitor.inputFixX = this.x;
-		graphMonitor.inputFixY = this.y;
 
 		graphMonitor.setSmoothCurve(false);
 		graphMonitor.graphLineThickness = 2;
@@ -46,10 +48,14 @@ class ExtraCounter extends Sprite
 		graphMonitor.graphLineAlpha = 1.0;
 		graphMonitor.tabSelectorAlpha = 0.3;
 
-        graphMonitor.addMonitor("Update Frame", "TPS", function() return DataCalc.updateFPS, 0, function() return ClientPrefs.data.framerate, 0xFFFF005D, 0xFF00FF91);
-        graphMonitor.addMonitor("Draw Frame", "FPS", function() return DataCalc.drawFPS, 0, function() return DataCalc.drawRateLimit, 0xFFFF005D, 0xFF00FF91);
+		graphMonitor.addMonitor("Update", "TPS", () -> DataCalc.updateFPS, 0, () -> ClientPrefs.data.framerate, 0xFFFF005D, 0xFF00FF91, "Update Frame");
+		graphMonitor.addMonitor("Draw", "FPS", () -> DataCalc.drawFPS, 0, () -> DataCalc.drawRateLimit, 0xFFFF005D, 0xFF00FF91, "Draw Frame");
 		graphMonitor.addMonitor("App Mem", "MB", function() return DataCalc.appMem, 0, 4096, 0xFF00FF91, 0xFFFF005D);
 		graphMonitor.addMonitor("GC Mem", "MB", function() return DataCalc.gcMem, 0, 1024, 0xFF00FF91, 0xFFFF005D);
+		graphMonitor.addMonitor("CPU", "%", () -> DataCalc.cpuUsage, 0, 100)
+			.available = () -> DataCalc.cpuUsage != null;
+		graphMonitor.addMonitor("GPU", "%", () -> DataCalc.gpuUsage, 0, 100)
+			.available = () -> DataCalc.gpuUsage != null;
 		addChild(graphMonitor);
 
 		typeName.x -= 10;
@@ -63,6 +69,12 @@ class ExtraCounter extends Sprite
 		typeName.visible = !devMode;
 		typeData.visible = !devMode;
 		graphMonitor.visible = devMode;
+		graphMonitor.setRenderingEnabled(devMode);
+		if (devMode)
+		{
+			usageReadout.visible = false;
+			return;
+		}
 
 		for (label in [this.typeData, this.typeName])
 		{
@@ -81,7 +93,9 @@ class ExtraCounter extends Sprite
 			}
 		}
 
-		this.typeName.text = "Update \nDraw \nMemery \n";
+		usageReadout.update(DataCalc.cpuUsage, DataCalc.gpuUsage);
+		this.typeName.text = "Update \nDraw \nMemory \n";
+		bgSprite.scaleY = usageReadout.visible ? 99 / 75 : 1.0;
 
 		var outputText:String = '';
 		var showTime:Float = Math.floor((DataCalc.updateFrameTime) * 100) / 100;
@@ -93,6 +107,5 @@ class ExtraCounter extends Sprite
 		typeData.width = typeData.textWidth;
 		typeData.x = bgSprite.x + bgSprite.width - typeData.width - 10;
 
-		graphMonitor.update();
 	}
 }

@@ -7,7 +7,14 @@ import sys.FileSystem;
 @:buildXml('
 <target id="haxe">
 	<lib name="dbghelp.lib" if="windows"/>
+	<flag value="-Wl,--build-id=sha1" if="android"/>
 </target>
+')
+@:headerCode('
+#if defined(ANDROID)
+// Skip the generated include directory, where Link.h shadows the NDK header on Windows.
+#include_next <link.h>
+#endif
 ')
 @:cppFileCode('
 #include <stdint.h>
@@ -747,6 +754,7 @@ static void novaflare_windows_install() {
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -772,9 +780,8 @@ static int novaflare_android_notification_request[2] = {-1, -1};
 static int novaflare_android_notification_ack[2] = {-1, -1};
 static pthread_t novaflare_android_notification_thread;
 static volatile sig_atomic_t novaflare_android_notification_status = 0;
-
-static volatile sig_atomic_t novaflare_android_crash_signal = 0;
-static volatile unsigned long long novaflare_android_crash_fault = 0;
+static char novaflare_android_application_build_id[129];
+static uintptr_t novaflare_android_application_load_bias = 0;
 
 typedef void* (*NovaFlareAndroidSDLObjectGetter)(void);
 static void novaflare_android_write_all(int fd, const char* data, size_t length);
@@ -1054,28 +1061,26 @@ static void novaflare_android_publish_crash_notification(JNIEnv* environment) {
 	novaflare_android_clear_jni_exception(environment);
 }
 
-static bool novaflare_android_show_crash_dialog(JNIEnv* environment) {
+static bool novaflare_android_show_crash_dialog(
+	JNIEnv* environment, const char* detail, jsize length) {
 	if (environment == 0
 		|| novaflare_android_crash_dialog_class == 0
 		|| novaflare_android_crash_dialog_method == 0) {
 		return false;
 	}
 
-	char detail[192];
-	snprintf(
-		detail,
-		sizeof(detail),
-		"%s (%d)\\nfault: 0x%llX",
-		novaflare_android_signal_name((int)novaflare_android_crash_signal),
-		(int)novaflare_android_crash_signal,
-		(unsigned long long)novaflare_android_crash_fault);
-
-	jstring detailString = environment->NewStringUTF(detail);
-	jboolean confirmed = environment->CallStaticBooleanMethod(
-		novaflare_android_crash_dialog_class,
-		novaflare_android_crash_dialog_method,
-		detailString);
-	if (detailString != 0) environment->DeleteLocalRef(detailString);
+	jbyteArray detailBytes = environment->NewByteArray(length);
+	if (detailBytes != 0) {
+		environment->SetByteArrayRegion(detailBytes, 0, length, (const jbyte*)detail);
+	}
+	jboolean confirmed = JNI_FALSE;
+	if (detailBytes != 0 && !environment->ExceptionCheck()) {
+		confirmed = environment->CallStaticBooleanMethod(
+			novaflare_android_crash_dialog_class,
+			novaflare_android_crash_dialog_method,
+			detailBytes);
+	}
+	if (detailBytes != 0) environment->DeleteLocalRef(detailBytes);
 	if (environment->ExceptionCheck()) {
 		environment->ExceptionClear();
 		return false;
@@ -1101,14 +1106,15 @@ static void* novaflare_android_notification_worker(void*) {
 	novaflare_android_notification_status = 21;
 
 	for (;;) {
-		unsigned char request = 0;
+		char detail[PIPE_BUF];
 		ssize_t count = read(
 			novaflare_android_notification_request[0],
-			&request,
-			sizeof(request));
-		if (count == (ssize_t)sizeof(request)) {
+			detail,
+			sizeof(detail));
+		if (count > 0) {
 			novaflare_android_notification_status = 30;
-			bool confirmed = novaflare_android_show_crash_dialog(environment);
+			bool confirmed = novaflare_android_show_crash_dialog(
+				environment, detail, (jsize)count);
 			novaflare_android_notification_status = confirmed ? 50 : -50;
 			unsigned char acknowledgement = 1;
 			write(
@@ -1180,7 +1186,7 @@ static void novaflare_android_start_notification_worker() {
 	novaflare_android_crash_dialog_method = environment->GetStaticMethodID(
 		novaflare_android_crash_dialog_class,
 		"showAndWait",
-		"(Ljava/lang/String;)Z");
+		"([B)Z");
 	if (novaflare_android_crash_dialog_method == 0) {
 		novaflare_android_clear_jni_exception(environment);
 		novaflare_android_notification_status = -11;
@@ -1216,16 +1222,19 @@ static void novaflare_android_start_notification_worker() {
 	}
 }
 
-static void novaflare_android_notify_before_exit() {
+static void novaflare_android_notify_before_exit(const NovaFlareNativeBuffer* detail) {
 	if (novaflare_android_notification_request[1] < 0
 		|| novaflare_android_notification_ack[0] < 0) {
 		return;
 	}
-	unsigned char request = 1;
-	if (write(
-		novaflare_android_notification_request[1],
-		&request,
-		sizeof(request)) != (ssize_t)sizeof(request)) {
+	ssize_t sent;
+	do {
+		sent = write(
+			novaflare_android_notification_request[1],
+			detail->data,
+			detail->length);
+	} while (sent < 0 && errno == EINTR);
+	if (sent != (ssize_t)detail->length) {
 		return;
 	}
 
@@ -1338,20 +1347,69 @@ static const char* novaflare_android_signal_name(int signalNumber) {
 	}
 }
 
-#if defined(__aarch64__) && defined(__NR_process_vm_readv)
-struct NovaFlareAndroidFrameRecord {
-	uintptr_t previousFrame;
-	uintptr_t returnAddress;
-};
+static bool novaflare_android_note_is_mapped(
+	const struct dl_phdr_info* module, const ElfW(Phdr)& note) {
+	for (int index = 0; index < module->dlpi_phnum; index++) {
+		const ElfW(Phdr)& load = module->dlpi_phdr[index];
+		if (load.p_type == PT_LOAD && (load.p_flags & PF_R)
+			&& note.p_vaddr >= load.p_vaddr && note.p_filesz <= load.p_memsz
+			&& note.p_vaddr - load.p_vaddr <= load.p_memsz - note.p_filesz) return true;
+	}
+	return false;
+}
 
-static bool novaflare_android_read_frame(uintptr_t address, NovaFlareAndroidFrameRecord* frame) {
+static int novaflare_android_find_application_module(
+	struct dl_phdr_info* module, size_t, void*) {
+	const char* path = module->dlpi_name;
+	if (path == 0) return 0;
+	const char* slash = strrchr(path, 47);
+	if (strcmp(slash == 0 ? path : slash + 1, "libApplicationMain.so") != 0) return 0;
+
+	novaflare_android_application_load_bias = (uintptr_t)module->dlpi_addr;
+	for (int index = 0; index < module->dlpi_phnum; index++) {
+		const ElfW(Phdr)& segment = module->dlpi_phdr[index];
+		if (segment.p_type != PT_NOTE || !novaflare_android_note_is_mapped(module, segment)) continue;
+		const unsigned char* note = (const unsigned char*)(module->dlpi_addr + segment.p_vaddr);
+		size_t remaining = (size_t)segment.p_filesz;
+		while (remaining >= sizeof(ElfW(Nhdr))) {
+			ElfW(Nhdr) header;
+			memcpy(&header, note, sizeof(header));
+			note += sizeof(header);
+			remaining -= sizeof(header);
+			if (header.n_namesz > remaining || header.n_descsz > remaining) break;
+			size_t nameSize = (header.n_namesz + (size_t)3) & ~(size_t)3;
+			size_t valueSize = (header.n_descsz + (size_t)3) & ~(size_t)3;
+			if (nameSize < header.n_namesz || valueSize < header.n_descsz
+				|| nameSize > remaining || valueSize > remaining - nameSize) break;
+			if (header.n_type == NT_GNU_BUILD_ID && header.n_namesz == 4
+				&& memcmp(note, "GNU", 4) == 0 && header.n_descsz > 0
+				&& header.n_descsz <= sizeof(novaflare_android_application_build_id) / 2) {
+				static const char hex[] = "0123456789abcdef";
+				const unsigned char* buildId = note + nameSize;
+				for (size_t digit = 0; digit < header.n_descsz; digit++) {
+					novaflare_android_application_build_id[2 * digit] = hex[buildId[digit] >> 4];
+					novaflare_android_application_build_id[2 * digit + 1] = hex[buildId[digit] & 15];
+				}
+				novaflare_android_application_build_id[2 * header.n_descsz] = 0;
+				return 1;
+			}
+			note += nameSize + valueSize;
+			remaining -= nameSize + valueSize;
+		}
+	}
+	return 1;
+}
+
+#if defined(__NR_process_vm_readv)
+static ssize_t novaflare_android_copy_memory(const void* source, void* destination, size_t size) {
+	if (source == 0) return -1;
 	struct iovec local;
-	local.iov_base = frame;
-	local.iov_len = sizeof(NovaFlareAndroidFrameRecord);
+	local.iov_base = destination;
+	local.iov_len = size;
 	struct iovec remote;
-	remote.iov_base = (void*)address;
-	remote.iov_len = sizeof(NovaFlareAndroidFrameRecord);
-	ssize_t result = syscall(
+	remote.iov_base = (void*)source;
+	remote.iov_len = size;
+	return syscall(
 		__NR_process_vm_readv,
 		getpid(),
 		&local,
@@ -1359,9 +1417,97 @@ static bool novaflare_android_read_frame(uintptr_t address, NovaFlareAndroidFram
 		&remote,
 		1,
 		0);
-	return result == (ssize_t)sizeof(NovaFlareAndroidFrameRecord);
+}
+
+template<typename T>
+static bool novaflare_android_read_value(const T* source, T* destination) {
+	return novaflare_android_copy_memory(source, destination, sizeof(T)) == (ssize_t)sizeof(T);
+}
+
+#if defined(__aarch64__)
+struct NovaFlareAndroidFrameRecord {
+	uintptr_t previousFrame;
+	uintptr_t returnAddress;
+};
+#endif
+
+#if defined(HXCPP_STACK_TRACE) && defined(HXCPP_STACK_LINE)
+static bool novaflare_android_read_text(const char* source, char* destination, size_t capacity) {
+	ssize_t count = novaflare_android_copy_memory(source, destination, capacity);
+	for (ssize_t index = 0; index < count; index++) {
+		if (destination[index] == 0) return index != 0;
+	}
+	return false;
+}
+
+static bool novaflare_android_append_haxe_frame(
+	NovaFlareNativeBuffer* location, hx::StackFrame* frame, int outputIndex) {
+	const hx::StackPosition* position;
+	int line;
+	const char* fileName;
+	char file[768];
+	if (frame == 0 || !novaflare_android_read_value(&frame->position, &position)
+		|| position == 0 || !novaflare_android_read_value(&frame->lineNumber, &line)
+		|| line <= 0 || !novaflare_android_read_value(&position->fileName, &fileName)
+		|| !novaflare_android_read_text(fileName, file, sizeof(file))) return false;
+
+	novaflare_buffer_char(location, 35);
+	if (outputIndex < 10) novaflare_buffer_char(location, 48);
+	novaflare_buffer_u64(location, outputIndex);
+	novaflare_buffer_char(location, 32);
+	novaflare_buffer_text(location, file);
+	novaflare_buffer_char(location, 58);
+	novaflare_buffer_u64(location, line);
+
+	const char* fullName;
+	char method[384];
+	if (novaflare_android_read_value(&position->fullName, &fullName)
+		&& novaflare_android_read_text(fullName, method, sizeof(method))) {
+		novaflare_buffer_text(location, " in ");
+		novaflare_buffer_text(location, method);
+	}
+	novaflare_buffer_char(location, 10);
+	return true;
 }
 #endif
+#endif
+
+static void novaflare_android_append_live_haxe_stack(
+	NovaFlareNativeBuffer* report, NovaFlareNativeBuffer* dialog) {
+	novaflare_buffer_text(report, "\\n[live_hxcpp_stack]\\n");
+	int written = 0;
+#if defined(__NR_process_vm_readv) && defined(HXCPP_STACK_TRACE) && defined(HXCPP_STACK_LINE)
+	// Android hxcpp only reads the thread-local context here. Copy frame
+	// data with the kernel so unusable addresses do not fault the handler.
+	hx::StackContext* context = hx::StackContext::getCurrent();
+	int depth = 0;
+	int capacity = 0;
+	hx::StackFrame** frames = 0;
+	if (context != 0 && novaflare_android_read_value(&context->mStackFrames.mSize, &depth)
+		&& novaflare_android_read_value(&context->mStackFrames.mAlloc, &capacity)
+		&& depth > 0 && depth <= capacity && depth <= 65536
+		&& novaflare_android_read_value(&context->mStackFrames.mPtr, &frames) && frames != 0) {
+		int limit = depth < 24 ? depth : 24;
+		for (int index = 0; index < limit; index++) {
+			hx::StackFrame* frame = 0;
+			char line[1280];
+			NovaFlareNativeBuffer location = {line, 0, sizeof(line)};
+			if (!novaflare_android_read_value(frames + (depth - 1 - index), &frame)
+				|| !novaflare_android_append_haxe_frame(&location, frame, index)) continue;
+			novaflare_buffer_text(report, line);
+			if (written == 0) novaflare_buffer_text(dialog, "Haxe call stack\\n");
+			if (written < 4 && location.length < dialog->capacity - dialog->length) {
+				novaflare_buffer_text(dialog, line);
+			}
+			written++;
+		}
+	}
+#endif
+	novaflare_buffer_key_text(report, "capture_status", written > 0 ? "ok" : "source-location-unavailable");
+	if (written == 0) {
+		novaflare_buffer_text(dialog, "Source location unavailable on this thread.\\n");
+	}
+}
 
 static void novaflare_android_append_context(NovaFlareNativeBuffer* buffer, void* rawContext) {
 	novaflare_buffer_text(buffer, "\\n[registers]\\n");
@@ -1387,7 +1533,7 @@ static void novaflare_android_append_context(NovaFlareNativeBuffer* buffer, void
 	for (int frameIndex = 2; frameIndex < 64; frameIndex++) {
 		if (framePointer == 0 || (framePointer & (sizeof(uintptr_t) - 1)) != 0) break;
 		NovaFlareAndroidFrameRecord frame;
-		if (!novaflare_android_read_frame(framePointer, &frame)) break;
+		if (!novaflare_android_read_value((const NovaFlareAndroidFrameRecord*)framePointer, &frame)) break;
 		if (frame.returnAddress == 0) break;
 		novaflare_buffer_text(buffer, "frame_");
 		novaflare_buffer_u64(buffer, (uint64_t)frameIndex);
@@ -1425,11 +1571,6 @@ static void novaflare_android_signal_handler(int signalNumber, siginfo_t* signal
 	if (novaflare_android_handling_crash) _exit(128 + signalNumber);
 	novaflare_android_handling_crash = 1;
 
-	novaflare_android_crash_signal = signalNumber;
-	novaflare_android_crash_fault = signalInfo != 0
-		? (unsigned long long)(uintptr_t)signalInfo->si_addr
-		: 0;
-
 	int reportFd = novaflare_android_pending_fd;
 	if (reportFd < 0 && novaflare_android_pending_path[0] != 0) {
 		reportFd = open(
@@ -1455,6 +1596,12 @@ static void novaflare_android_signal_handler(int signalNumber, siginfo_t* signal
 	novaflare_buffer_key_text(&buffer, "format", "novaflare-native-crash-v1");
 	novaflare_buffer_key_text(&buffer, "platform", "android");
 	novaflare_buffer_key_text(&buffer, "commit", novaflare_native_commit);
+	if (novaflare_android_application_build_id[0] != 0) {
+		novaflare_buffer_key_text(&buffer, "application_build_id", novaflare_android_application_build_id);
+	}
+	if (novaflare_android_application_load_bias != 0) {
+		novaflare_buffer_key_hex(&buffer, "application_load_bias", novaflare_android_application_load_bias);
+	}
 	novaflare_buffer_key_u64(&buffer, "timestamp_seconds", (uint64_t)now.tv_sec);
 	novaflare_buffer_key_u64(&buffer, "timestamp_nanoseconds", (uint64_t)now.tv_nsec);
 	novaflare_buffer_key_u64(&buffer, "process_id", (uint64_t)getpid());
@@ -1462,15 +1609,21 @@ static void novaflare_android_signal_handler(int signalNumber, siginfo_t* signal
 	novaflare_buffer_key_text(&buffer, "signal_name", novaflare_android_signal_name(signalNumber));
 	novaflare_buffer_key_u64(&buffer, "signal_number", (uint64_t)signalNumber);
 	if (signalInfo != 0) {
-		novaflare_buffer_key_u64(&buffer, "signal_code", (uint64_t)signalInfo->si_code);
-		novaflare_buffer_key_hex(&buffer, "fault_address", (uint64_t)(uintptr_t)signalInfo->si_addr);
+		novaflare_buffer_key_i64(&buffer, "signal_code", signalInfo->si_code);
+		if (signalInfo->si_code > 0 && signalNumber != SIGABRT) {
+			novaflare_buffer_key_hex(&buffer, "fault_address", (uint64_t)(uintptr_t)signalInfo->si_addr);
+		}
 	}
+	char detail[PIPE_BUF];
+	NovaFlareNativeBuffer dialog = {detail, 0, sizeof(detail)};
+	novaflare_buffer_text(&dialog, novaflare_android_signal_name(signalNumber));
+	novaflare_buffer_text(&dialog, " (");
+	novaflare_buffer_i64(&dialog, signalNumber);
+	novaflare_buffer_text(&dialog, ")\\n");
+	novaflare_android_append_live_haxe_stack(&buffer, &dialog);
 	if (rawContext != 0) novaflare_android_append_context(&buffer, rawContext);
 	novaflare_buffer_text(&buffer, "\\n[haxe_runtime_snapshot]\\n");
-	novaflare_buffer_key_text(&buffer, "source", "cached-haxe-context");
-	// Calling Haxe/hxcpp stack formatting from a POSIX signal handler can
-	// allocate or take runtime locks. Keep Android fatal-signal reporting
-	// async-signal-safe and explicitly record whether a cached context exists.
+	novaflare_buffer_key_text(&buffer, "source", "cached-haxe-context-and-live-hxcpp-stack");
 	novaflare_append_cached_haxe_context(&buffer);
 	novaflare_android_write_all(reportFd, buffer.data, buffer.length);
 
@@ -1497,10 +1650,12 @@ static void novaflare_android_signal_handler(int signalNumber, siginfo_t* signal
 		close(reportFd);
 	}
 	novaflare_android_pending_fd = -1;
-	if (novaflare_android_pending_path[0] != 0 && novaflare_android_final_path[0] != 0) {
-		rename(novaflare_android_pending_path, novaflare_android_final_path);
+	if (reportFd >= 0 && novaflare_android_pending_path[0] != 0
+		&& novaflare_android_final_path[0] != 0
+		&& rename(novaflare_android_pending_path, novaflare_android_final_path) == 0) {
+		novaflare_buffer_text(&dialog, "\\nSee the crash report in the crash folder.");
 	}
-	novaflare_android_notify_before_exit();
+	novaflare_android_notify_before_exit(&dialog);
 	novaflare_android_append_notification_status();
 
 	struct sigaction action;
@@ -1522,6 +1677,7 @@ static void novaflare_android_install() {
 		return;
 	}
 	novaflare_android_installed = 1;
+	dl_iterate_phdr(novaflare_android_find_application_module, 0);
 	novaflare_android_start_notification_worker();
 
 	stack_t alternateStack;

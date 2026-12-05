@@ -371,7 +371,7 @@ class PolymodHandler
   {
     buildConvenienceAliases();
     buildCompatAliases();
-    buildBlacklist();
+    //buildBlacklist();  //直接爆破
   }
 
   /**
@@ -601,17 +601,7 @@ class PolymodHandler
     Polymod.blacklistStaticFields(haxe.Unserializer, ['run']);
     Polymod.blacklistInstanceFields(haxe.Unserializer, ['unserialize']);
 
-    // `funkin.save.Save`
-    // Direct access to save data is important for scripts (like checking unlocks),
-    // but we don't want scripts to be able to perform operations like writing scores.
-    Polymod.blacklistInstanceFields(funkin.save.Save, [
-      // No direct field access
-      'data', // LMFAO definitely not
-      'clearData', // No score manipulation please
-      'setLevelScore',
-      'setSongScore',
-      'applySongRank'
-    ]);
+    Polymod.blacklistInstanceFields(funkin.save.Save, ['data', 'clearData']);
 
     // `funkin.Assets`
     // getLibrary() can use libraries to get blacklisted packages
@@ -698,9 +688,6 @@ class PolymodHandler
       'getLibrary',
       'readObject',
       'clearData',
-      'setLevelScore',
-      'setSongScore',
-      'applySongRank',
       '_interp'
     ]);
   }

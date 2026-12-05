@@ -7,8 +7,8 @@ Visble => 显示设置
 hideHud => 隐藏UI
 showComboNum => 显示连击数字
 showRating => 显示评级贴图
-opponentStrums => 显示对手箭头
-judgementCounter => 显示判定计数板
+opponentStrums => 显示对手的箭头
+judgementCounter => 显示计数板
 keyboardViewer => 显示键盘反馈
 
 
@@ -23,7 +23,7 @@ healthBarAlpha => 透明度
 oldHealthBarVersion => 使用psych 0.63h的血条以修复旧模组
 Combo => 连击设置
 comboColor => 允许贴图获取和使用评级颜色
-comboOffsetFix => 偏移修复
+comboOffsetFix => 修复偏移
 
 
 KeyBoard => 键盘反馈

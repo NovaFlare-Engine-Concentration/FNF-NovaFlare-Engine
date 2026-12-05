@@ -34,7 +34,7 @@
 
 采样用的是**音符帧而不是静态箭头**：`arrowLEFT` 在两代皮肤里都是灰的，拿它采样会把所有 RGB 皮肤判成 legacy（踩过）。
 
-像素皮肤（`images/pixelUI/noteSkins/…`）不参与自动甄别：它是 4×5 方格图集、没有 xml，引擎一直按 RGB 处理，需要改就写 json。
+像素舞台从 `images/pixelUI/` 读取箭头皮肤。谱面 `arrowSkin` 写 `noteSkins/FOO` 或 `pixelUI/noteSkins/FOO` 都会加载同一张贴图。轨道箭头和普通音符使用 4×5 方格，长按音符使用 `FOOENDS.png` 的 4×2 方格。像素资源不需要 XML，也不参与着色方式的自动甄别。作者可用同名 JSON 声明着色方式。
 
 > 实现细节：优先读已经载入的贴图（`Paths.image(skin, null, false)`，CPU 像素还在）。被 GPU Caching 摘掉 CPU 像素时（`bitmap.readable == false`）再从磁盘临时解一份 —— 对不可读的 BitmapData 调 `getPixel32` 会**静默返回 0**，那样会把每张 RGB 皮肤都判成 legacy。
 
@@ -111,7 +111,9 @@ Note System = legacy（强制旧版）
 
 判定"是不是落在第 3 级"用的是路径前缀（`noteSkins/NOTE_assets` / `noteSplashes/noteSplashes`），而不是像素甄别 —— 回退链本身是确定性的，不需要再猜。
 
-皮肤解析结果按 `texture::postfix::noteSystem` 缓存（`Note.getLoadDataKey()`），否则切换三态后会读到上一个模式的缓存。
+像素舞台在 `images/pixelUI/` 内应用箭头皮肤回退规则。长按音符先查当前皮肤及玩家变体对应的 `ENDS` 贴图，变体缺失时使用同一皮肤的基础 `ENDS`，基础贴图也缺失时使用引擎自带的 `noteSkins/NOTE_assetsENDS.png`。
+
+皮肤解析按贴图、后缀和着色模式缓存。像素舞台还区分轨道和普通音符共用的贴图，以及长按音符使用的贴图。
 
 > 旧版 splash 图集如果没有配套的 `.txt`，动画前缀按 `note splash <颜色> <序号>` 自动推断，fps 用 22/26、偏移用 0；位置不对就往 `images/noteSplashes.txt` 补偏移。
 

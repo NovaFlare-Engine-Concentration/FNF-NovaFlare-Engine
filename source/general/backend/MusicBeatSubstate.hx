@@ -36,6 +36,8 @@ class MusicBeatSubstate extends FlxSubState
 
 	private var curDecStep:Float = 0;
 	private var curDecBeat:Float = 0;
+	private var catchUpRhythmSteps:Bool = false;
+	private var rhythmStepDiscontinuous:Bool = true;
 	private var controls(get, never):Controls;
 
 	inline function get_controls():Controls
@@ -150,29 +152,54 @@ class MusicBeatSubstate extends FlxSubState
 
 	override function update(elapsed:Float)
 	{
-		// everyStep();
 		if (!persistentUpdate)
 			MusicBeatState.timePassedOnState += elapsed;
-		var oldStep:Int = curStep;
-
-		updateCurStep();
-		updateBeat();
-
-		if (oldStep != curStep)
-		{
-			if (curStep > 0)
-				stepHit();
-
-			if (PlayState.SONG != null)
-			{
-				if (oldStep < curStep)
-					updateSection();
-				else
-					rollbackSection();
-			}
-		}
+		updateRhythm();
 
 		super.update(elapsed);
+	}
+
+
+	private function synchronizeRhythmStep():Void
+	{
+		rhythmStepDiscontinuous = true;
+	}
+
+	function updateRhythm():Void
+	{
+		final previousStep = curStep;
+		updateCurStep();
+		updateBeat();
+		final discontinuous = rhythmStepDiscontinuous;
+		rhythmStepDiscontinuous = false;
+		if (previousStep == curStep) return;
+
+		if (catchUpRhythmSteps && discontinuous)
+		{
+			if (curStep > 0) stepHit();
+			if (PlayState.SONG != null && !rhythmStepDiscontinuous) rollbackSection(true);
+			return;
+		}
+
+		RhythmStepDispatch.deliver(previousStep, curDecStep, catchUpRhythmSteps, dispatchRhythmStep);
+	}
+
+	function dispatchRhythmStep(step:Int, position:Float, forward:Bool):Bool
+	{
+		curStep = step;
+		curDecStep = position;
+		updateBeat();
+		if (curStep > 0)
+			stepHit();
+
+		if (PlayState.SONG != null && !rhythmStepDiscontinuous)
+		{
+			if (forward)
+				updateSection();
+			else
+				rollbackSection();
+		}
+		return !rhythmStepDiscontinuous;
 	}
 
 	private function updateSection():Void
@@ -185,12 +212,13 @@ class MusicBeatSubstate extends FlxSubState
 			var beats:Float = getBeatsOnSection();
 			stepsToDo += Math.round(beats * 4);
 			sectionHit();
+			if (rhythmStepDiscontinuous) return;
 		}
 	}
 
-	private function rollbackSection():Void
+	private function rollbackSection(notifyLandingSection:Bool = false):Void
 	{
-		if (curStep < 0)
+		if (curStep < 0 && !notifyLandingSection)
 			return;
 
 		var lastSection:Int = curSection;
@@ -208,7 +236,7 @@ class MusicBeatSubstate extends FlxSubState
 			}
 		}
 
-		if (curSection > lastSection)
+		if (curSection > lastSection || (notifyLandingSection && curSection != lastSection))
 			sectionHit();
 	}
 
@@ -220,11 +248,9 @@ class MusicBeatSubstate extends FlxSubState
 
 	private function updateCurStep():Void
 	{
-		var lastChange = Conductor.getBPMFromSeconds(Conductor.songPosition);
-
-		var shit = ((Conductor.songPosition - ClientPrefs.data.noteOffset) - lastChange.songTime) / lastChange.stepCrochet;
-		curDecStep = lastChange.stepTime + shit;
-		curStep = lastChange.stepTime + Math.floor(shit);
+		final initialBpm = catchUpRhythmSteps && PlayState.SONG != null ? PlayState.SONG.bpm : null;
+		curDecStep = Conductor.getStep(Conductor.songPosition - ClientPrefs.data.noteOffset, initialBpm);
+		curStep = Math.floor(curDecStep);
 	}
 
 	public function stepHit():Void

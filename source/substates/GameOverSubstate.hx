@@ -138,8 +138,8 @@ class GameOverSubstate extends MusicBeatSubstate
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
-		final scriptElapsed = general.backend.NovaFlareGame.scriptElapsedForUpdate(elapsed);
-		if (scriptElapsed != null) PlayState.instance.callOnScripts('onUpdate', [scriptElapsed]);
+
+		PlayState.instance.callOnScripts('onUpdate', [elapsed]);
 
 		if (controls.ACCEPT)
 		{
@@ -218,16 +218,7 @@ class GameOverSubstate extends MusicBeatSubstate
 		{
 			Conductor.songPosition = FlxG.sound.music.time;
 		}
-		if (scriptElapsed != null) PlayState.instance.callOnScripts('onUpdatePost', [scriptElapsed]);
-	}
-
-	override public function drawUpdate(elapsed:Float):Void
-	{
-		final runScriptUpdate = general.backend.NovaFlareGame.scriptUpdateActive;
-		final scriptElapsed = general.backend.NovaFlareGame.scriptUpdateElapsed;
-		if (runScriptUpdate) PlayState.instance.callOnScripts('onUpdate', [scriptElapsed]);
-		super.drawUpdate(elapsed);
-		if (runScriptUpdate) PlayState.instance.callOnScripts('onUpdatePost', [scriptElapsed]);
+		PlayState.instance.callOnScripts('onUpdatePost', [elapsed]);
 	}
 
 	var isEnding:Bool = false;

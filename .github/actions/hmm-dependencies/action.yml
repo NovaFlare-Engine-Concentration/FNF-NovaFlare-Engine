@@ -1,0 +1,40 @@
+name: Prepare frozen Haxe dependencies
+description: Freeze the HMM manifest for a build or use the shared Release manifest.
+inputs:
+  artifact-name:
+    description: Name of the Actions artifact for a newly frozen manifest.
+    default: ''
+  use-release-dependencies:
+    description: Download the manifest already frozen by the Release workflow.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Freeze HMM dependencies
+      if: inputs.use-release-dependencies != 'true'
+      shell: bash
+      run: python tools/resolve-hmm.py freeze --input hmm.json --output _build/dependencies/hmm.json
+
+    - name: Download frozen Release dependencies
+      if: inputs.use-release-dependencies == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: release-hmm
+        path: _build/dependencies
+
+    - name: Activate the frozen HMM manifest
+      shell: bash
+      run: cp _build/dependencies/hmm.json hmm.json
+
+    - name: Upload frozen Haxe dependencies
+      if: inputs.use-release-dependencies != 'true' && inputs.artifact-name != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: _build/dependencies/hmm.json
+        if-no-files-found: error
+        overwrite: true

@@ -194,6 +194,10 @@ class PlayState extends MusicBeatState
 	public var killNotesBudget:Int = 20;
 	public var unspawnNotes:Array<Note> = [];
 	public var eventNotes:Array<EventNote> = [];
+	@:allow(states.loadingState.backend.DataPreload)
+	var preparedEventChart:PreparedEventChart;
+	@:allow(states.loadingState.backend.DataPreload)
+	var preparedStageFile:PreparedStageFile;
 	public var tempNotes:Array<Note> = [];
 
 	public var camFollow:FlxObject;
@@ -367,6 +371,7 @@ class PlayState extends MusicBeatState
 	public function new()
 	{
 		super();
+		catchUpRhythmSteps = true;
 	}
 	
 	override public function create()
@@ -476,7 +481,8 @@ class PlayState extends MusicBeatState
 		curStage = SONG.stage;
 		initializeScriptSongLength();
 
-		var stageData:StageFile = StageData.getStageFile(curStage);
+		var stageData:StageFile = StageData.getStageFile(curStage, preparedStageFile);
+		preparedStageFile = null;
 		if (stageData == null)
 		{ // Stage couldn't be found, create a dummy stage for preventing a crash
 			stageData = StageData.dummy();
@@ -1585,6 +1591,13 @@ class PlayState extends MusicBeatState
 	{
 		if (time < 0)
 			time = 0;
+		synchronizeRhythmStep();
+		lastStepHit = -1;
+		lastBeatHit = -1;
+		#if android
+		androidBackgroundPosition = null;
+		resumeAndroidSongOnUpdate = false;
+		#end
 
 		FlxG.sound.music.pause();
 		vocals.pause();
@@ -1797,9 +1810,11 @@ class PlayState extends MusicBeatState
 		notes.active = true;
 		notes.visible = false;
 		//仅仅参加逻辑更新但是不参与渲染
+		final preparedEvents = preparedEventChart;
+		preparedEventChart = null;
 		try
 		{
-			var eventsChart:SwagSong = Song.getChart('events', songName, true); // 附属文件：不覆盖主谱面的 chartEngineVersion
+			final eventsChart = Song.getEventChart(songName, preparedEvents);
 			if (eventsChart != null)
 				for (event in eventsChart.events) // Event Notes
 					for (i in 0...event[1].length)
@@ -2337,6 +2352,9 @@ class PlayState extends MusicBeatState
 		if (mobilePauseAfterFocusLoss) mobilePauseOnResume = true;
 		mobilePauseAfterFocusLoss = false;
 		#end
+		#if android
+		resumeAndroidSongOnUpdate = androidBackgroundPosition != null;
+		#end
 		callOnScripts('onFocus');
 		if (health > 0 && !paused)
 			resetRPC(Conductor.songPosition > 0.0);
@@ -2357,6 +2375,9 @@ class PlayState extends MusicBeatState
 		// Android may freeze before a newly opened substate can become active.
 		// Request the menu after focus returns, when the game can update again.
 		mobilePauseAfterFocusLoss = ClientPrefs.data.autoPause && startedCountdown && !paused && canPause;
+		#if android
+		pauseAndroidBackgroundSong();
+		#end
 		#else
 		if (FlxG.autoPause && startedCountdown && !paused && canPause)
 		{
@@ -2405,16 +2426,12 @@ class PlayState extends MusicBeatState
 			fixVocals = false;
 
 		if (ClientPrefs.data.developerMode) trace('resynced vocals at ' + Math.floor(Conductor.songPosition));
-		fixDesyncedStep = 0;
-		checkIfDesynced = false;
-		lastDesyncCheckTime = Lib.getTimer();
 
 		FlxG.sound.music.play();
 		#if FLX_PITCH FlxG.sound.music.pitch = playbackRate; #end
 		if (fixVocals && fixTime != null)
 			FlxG.sound.music.time = Std.int(fixTime);
-        Conductor.songPosition = FlxG.sound.music.time;
-        if (timing != null) timing.setPosition(Conductor.songPosition);
+		alignSongClock(FlxG.sound.music.time);
 
 		if (Conductor.songPosition <= vocals.length)
 		{
@@ -2433,6 +2450,16 @@ class PlayState extends MusicBeatState
 		opponentVocals.play();
 		if (videoCutscene != null && !paused)
 			videoCutscene.resume();
+	}
+
+	function alignSongClock(position:Float):Void
+	{
+		fixDesyncedStep = 0;
+		checkIfDesynced = false;
+		lastDesyncCheckTime = Lib.getTimer();
+		Conductor.songPosition = position;
+		synchronizeRhythmStep();
+		if (timing != null) timing.setPosition(position);
 	}
 
 	public var fixDesyncedStep:Int = 0;
@@ -2465,8 +2492,69 @@ class PlayState extends MusicBeatState
 
 	public var pausedTimePos:Float = 0;
 
+	#if android
+	var androidBackgroundPosition:Null<Float>;
+	var resumeAndroidSongOnUpdate:Bool = false;
+
+	function pauseAndroidBackgroundSong():Void
+	{
+		resumeAndroidSongOnUpdate = false;
+		if (FlxG.autoPause || paused || startingSong || endingSong || finishTimer != null
+			|| androidBackgroundPosition != null || timing == null || !timing.isPlaying)
+			return;
+
+		final music = FlxG.sound.music;
+		if (music == null || music.length <= 0) return;
+
+		// Lime suspends the audio device after focus callbacks. Pause the
+		// song here so neither the audio sources nor the clock advance alone.
+		final hadChannel = music.playing;
+		music.pause();
+		final capturedPosition = hadChannel ? music.time : Conductor.songPosition;
+		final position = FlxMath.bound(capturedPosition, 0, Math.max(0, music.length - 1));
+		androidBackgroundPosition = position;
+		vocals.pause();
+		opponentVocals.pause();
+		if (videoCutscene != null) videoCutscene.pause();
+		timing.pause();
+		timing.setPosition(position);
+	}
+
+	function resumeAndroidBackgroundSong():Void
+	{
+		resumeAndroidSongOnUpdate = false;
+		final position = androidBackgroundPosition;
+		androidBackgroundPosition = null;
+		if (position == null || endingSong || finishTimer != null || timing == null) return;
+		if (paused)
+		{
+			pausedTimePos = position;
+			return;
+		}
+
+		// The first update runs after Lime has resumed the audio device.
+		resumeAndroidTrack(FlxG.sound.music, position);
+		resumeAndroidTrack(vocals, position);
+		resumeAndroidTrack(opponentVocals, position);
+		alignSongClock(position);
+		timing.resume();
+		if (videoCutscene != null) videoCutscene.resume();
+	}
+
+	function resumeAndroidTrack(track:FlxSound, position:Float):Void
+	{
+		if (track == null || position >= track.length) return;
+		#if FLX_PITCH track.pitch = playbackRate; #end
+		track.time = position;
+		track.play(false, position);
+	}
+	#end
+
 	override function handleInput(elapsed:Float)
 	{
+		#if android
+		if (resumeAndroidSongOnUpdate) resumeAndroidBackgroundSong();
+		#end
 		if (startedCountdown && !paused)
         {
             if (Conductor.songPosition < 0)
@@ -2566,8 +2654,9 @@ class PlayState extends MusicBeatState
 		}
 		else
 			FlxG.camera.followLerp = 0;
-		final scriptElapsed = general.backend.NovaFlareGame.scriptElapsedForUpdate(elapsed);
-		if (scriptElapsed != null) callScriptUpdate(scriptElapsed);
+		onUpdateArgs[0] = elapsed;
+		callOnScripts('onUpdate', onUpdateArgs);
+
 		super.update(elapsed);
 
 		setOnScripts('curDecStep', curDecStep);
@@ -2813,14 +2902,12 @@ class PlayState extends MusicBeatState
 			npsCheck = nps;
 			scoreTxtUpdate();
 		}
-		if (scriptElapsed != null) callScriptUpdatePost(scriptElapsed);
+
+		onUpdatePostArgs[0] = elapsed;
+		callOnScripts('onUpdatePost', onUpdatePostArgs);
 	}
 
 	override function drawUpdate(elapsed:Float) {
-		final runScriptUpdate = general.backend.NovaFlareGame.scriptUpdateActive;
-		final scriptElapsed = general.backend.NovaFlareGame.scriptUpdateElapsed;
-		if (runScriptUpdate) callScriptUpdate(scriptElapsed);
-
 		trimNoteHitTimes();
 
 		if (camZooming)
@@ -2830,17 +2917,6 @@ class PlayState extends MusicBeatState
 		}
 		
 		super.drawUpdate(elapsed);
-		if (runScriptUpdate) callScriptUpdatePost(scriptElapsed);
-	}
-
-	function callScriptUpdate(elapsed:Float):Void {
-		onUpdateArgs[0] = elapsed;
-		callOnScripts('onUpdate', onUpdateArgs);
-	}
-
-	function callScriptUpdatePost(elapsed:Float):Void {
-		onUpdatePostArgs[0] = elapsed;
-		callOnScripts('onUpdatePost', onUpdatePostArgs);
 	}
 
 	static inline function noteHitClock():Float {
@@ -5169,6 +5245,24 @@ class PlayState extends MusicBeatState
 
 
 
+	function destroyUnspawnedNotes():Void
+	{
+		final pendingNotes = unspawnNotes;
+		unspawnNotes = [];
+		for (note in pendingNotes)
+		{
+			if (note == null || note.spawned) continue;
+
+			note.prevNote = null;
+			note.nextNote = null;
+			note.parent = null;
+			note.tail?.resize(0);
+			// A discarded sustain may already have been destroyed by its parent.
+			if (note.animation != null) note.destroy();
+		}
+		pendingNotes.resize(0);
+	}
+
 	override function destroy()
 	{
 		MouseEffect.leaveGameplay();
@@ -5203,6 +5297,7 @@ class PlayState extends MusicBeatState
 		#end
 
 		stagesFunc(function(stage:BaseStage) stage.destroy());
+		destroyUnspawnedNotes();
 
 		FlxG.animationTimeScale = 1;
 		#if FLX_PITCH FlxG.sound.music.pitch = 1; #end
@@ -5230,16 +5325,13 @@ class PlayState extends MusicBeatState
 		if (FlxG.sound.music.time >= -ClientPrefs.data.noteOffset)
 			checkIfDesynced = true;
 
-		super.stepHit();
-
-		if (curStep == lastStepHit)
-		{
-			return;
-		}
-
+		if (curStep <= lastStepHit) return;
 		lastStepHit = curStep;
 		setOnScripts('curStep', curStep);
-		callOnScripts('onStepHit');
+		setOnScripts('curDecStep', curDecStep);
+		setOnScripts('curDecBeat', curDecBeat);
+		super.stepHit();
+		if (!rhythmStepDiscontinuous) callOnScripts('onStepHit');
 	}
 
 	var lastBeatHit:Int = -1;

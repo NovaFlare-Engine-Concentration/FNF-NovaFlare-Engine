@@ -1,0 +1,79 @@
+diff --git a/src/crowplexus/hscript/Interp.hx b/src/crowplexus/hscript/Interp.hx
+index 96169eb..a6e41fc 100644
+--- a/src/crowplexus/hscript/Interp.hx
++++ b/src/crowplexus/hscript/Interp.hx
+@@ -804,6 +804,9 @@ class Interp {
+ 					return null;
+ 				return convertDouble(get(e, f));
+ 			case EField(e, f, false):
++				var first = f.charCodeAt(0);
++				if (first >= "A".code && first <= "Z".code)
++					return convertDouble(readTypeField(e, f));
+ 				var e = evalAtFieldDepth(e, fieldAccessDepth + 1);
+ 				return convertDouble(get(e, f));
+ 			case EBinop(op, e1, e2):
+@@ -1733,6 +1736,64 @@ class Interp {
+ 		}
+ 	}
+ 
++	function readTypeField(receiver: Expr, field: String): Dynamic {
++		// Evaluate the ordinary receiver first so a scoped variable can shadow a package.
++		var value: Dynamic;
++		try {
++			value = evalAtFieldDepth(receiver, fieldAccessDepth + 1);
++		} catch (failure: Dynamic) {
++			if (!Std.isOfType(failure, Error)) throw failure;
++			var resolved = resolveQualifiedType(receiver, field, cast failure);
++			if (resolved == null) throw failure;
++			return resolved;
++		}
++		return get(value, field);
++	}
++
++	function resolveQualifiedType(receiver: Expr, field: String, failure: Error): Dynamic {
++		var name = field;
++		while (true) {
++			switch (Tools.expr(receiver)) {
++				case EField(parentExpr, part, false):
++					name = part + "." + name;
++					receiver = parentExpr;
++				case EIdent(root):
++					var first = root.charCodeAt(0);
++					if (first < "a".code || first > "z".code) return null;
++					#if hscriptPos
++					if (failure.pmin != receiver.pmin || failure.pmax != receiver.pmax || failure.origin != receiver.origin)
++						return null;
++					#end
++					switch (#if hscriptPos failure.e #else failure #end) {
++						case EUnknownVariable(unresolved) if (unresolved == root):
++							return getQualifiedType(root + "." + name);
++						case _:
++							return null;
++					}
++				case _:
++					return null;
++			}
++		}
++		return null;
++	}
++
++	static function getQualifiedType(name: String): Dynamic {
++		if (isBlockedQualifiedType(name)) return null;
++		var value = ProxyType.resolveClass(name) ?? ProxyType.resolveEnum(name);
++		var actualName = if (value is crowplexus.hscript.scriptclass.ScriptClass || Std.isOfType(value, Class))
++			ProxyType.getClassName(value);
++		else if (value is crowplexus.hscript.scriptenum.ScriptEnum || Std.isOfType(value, Enum))
++			ProxyType.getEnumName(value);
++		else
++			null;
++		return actualName != null && isBlockedQualifiedType(actualName) ? null : value;
++	}
++
++	static function isBlockedQualifiedType(name: String): Bool {
++		return Iris.blocklistImports.contains(name)
++			|| Iris.blocklistImports.contains(name.substr(name.lastIndexOf(".") + 1));
++	}
++
+ 	function get(o: Dynamic, f: String): Dynamic {
+ 		if (o == null)
+ 			error(EInvalidAccess(f));

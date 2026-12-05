@@ -32,6 +32,12 @@ typedef StageFile =
 	@:optional var _editorMeta:Dynamic;
 }
 
+typedef PreparedStageFile =
+{
+	final path:String;
+	final data:StageFile;
+}
+
 enum abstract LoadFilters(Int) from Int from UInt to Int to UInt
 {
 	var LOW_QUALITY:Int = (1 << 0);
@@ -108,11 +114,36 @@ class StageData
 		forceNextDirectory = (stageFile != null) ? stageFile.directory : ''; // preventing crashes
 	}
 
-	public static function getStageFile(stage:String):StageFile
+	public static function getStageFile(stage:String, ?prepared:PreparedStageFile):StageFile
 	{
 		try
 		{
-			var path:String = Paths.getPath('stages/' + stage + '.json', TEXT, null, true);
+			final path = resolveStagePath(stage);
+			if (prepared != null && prepared.path == path) return prepared.data;
+			return readStageFile(path);
+		}
+		return dummy();
+	}
+
+	public static function prepareStageFile(stage:String):PreparedStageFile
+	{
+		try
+		{
+			final path = resolveStagePath(stage);
+			return {path: path, data: readStageFile(path)};
+		}
+		return {path: null, data: dummy()};
+	}
+
+	static function resolveStagePath(stage:String):String
+	{
+		return Paths.getPath('stages/' + stage + '.json', TEXT, null, true);
+	}
+
+	static function readStageFile(path:String):StageFile
+	{
+		try
+		{
 			#if MODS_ALLOWED
 			if (FileSystem.exists(path))
 				return cast tjson.TJSON.parse(File.getContent(path));

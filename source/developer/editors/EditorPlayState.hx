@@ -87,6 +87,7 @@ class EditorPlayState extends MusicBeatSubstate
 	{
 		instance = this;
 		super();
+		catchUpRhythmSteps = true;
 
 		Note.init(instance);
 
@@ -1207,6 +1208,7 @@ class EditorPlayState extends MusicBeatSubstate
 		FlxG.sound.music.play();
 		#if FLX_PITCH FlxG.sound.music.pitch = playbackRate; #end
 		Conductor.songPosition = FlxG.sound.music.time;
+		synchronizeRhythmStep();
 		if (timing != null) timing.setPosition(Conductor.songPosition);
 		if (Conductor.songPosition <= vocals.length)
 		{

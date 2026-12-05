@@ -512,8 +512,9 @@ class Main extends Sprite
 				var imageRatio = Std.parseFloat(Std.string(Reflect.field(overlaySave.data, 'imageCompressionRatio')));
 				if (Math.isFinite(imageRatio)) ClientPrefs.data.imageCompressionRatio = imageRatio;
 				#if android
-				ClientPrefs.data.androidPerformanceHints = Reflect.field(overlaySave.data, 'androidPerformanceHints') == true;
-				mobile.backend.AndroidPerformanceHints.setEnabled(ClientPrefs.data.androidPerformanceHints);
+				var savedPerformanceHints:Dynamic = Reflect.field(overlaySave.data, 'androidPerformanceHints');
+				if (Std.isOfType(savedPerformanceHints, Bool))
+					ClientPrefs.data.androidPerformanceHints = savedPerformanceHints;
 				#end
 				if (readWatermark)
 				{
@@ -536,6 +537,9 @@ class Main extends Sprite
 			trace('[NovaFlare] Could not read shared preferences: $error');
 		}
 		overlaySave.destroy();
+		#if android
+		mobile.backend.AndroidPerformanceHints.setEnabled(ClientPrefs.data.androidPerformanceHints);
+		#end
 		var deviceLimit:Int = GL.context == null ? 0 : GL.getParameter(GL.MAX_TEXTURE_SIZE);
 		ImageCompression.configure(deviceLimit, 0, ClientPrefs.data.imageCompressionRatio,
 			ClientPrefs.data.minImageCompressionSize);

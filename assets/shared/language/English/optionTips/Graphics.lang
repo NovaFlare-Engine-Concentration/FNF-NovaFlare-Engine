@@ -12,6 +12,7 @@ rainbowFPS => Change color with FPS
 memoryType => Memory showcase data
 fpsScale => Size
 fpsDisplayMode => Switches the performance counter between TPS and FPS
+fpsRefreshInterval => Interval between readout updates. Default is 100 ms.
 
 
 Watermark => Watermark

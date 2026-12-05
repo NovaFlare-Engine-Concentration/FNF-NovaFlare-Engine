@@ -16,7 +16,13 @@ param(
     [switch]$HaxePerfTrace,
     [switch]$RenderAttachmentTrace,
     [switch]$KeepDisabledColorFilter,
-    [ValidateSet('0', '1')] [string]$VSync = '0'
+    [ValidateSet('0', '1')] [string]$VSync = '0',
+    [ValidateSet('', '0', '1')] [string]$BufferNameReserve = '',
+    [ValidateSet('', '0', '1')] [string]$TextureNameReserve = '',
+    [switch]$DriverTrace,
+    [ValidateNotNullOrEmpty()] [string]$Song = 'milf',
+    [ValidateNotNullOrEmpty()] [string]$Difficulty = '2',
+    [string]$ModDirectory = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +66,17 @@ if ($run -eq $sourceRoot -or $run.StartsWith($sourceRoot + '\', [StringCompariso
     throw 'The capture directory must be outside the source runtime.'
 }
 if (Test-Path -LiteralPath $run) { throw "Capture already exists at $run" }
+
+$modSource = $null
+if ($ModDirectory) {
+    $modSource = Get-Item -LiteralPath $ModDirectory
+    if (!$modSource.PSIsContainer -or $modSource.PSProvider.Name -ne 'FileSystem') {
+        throw 'Pass a mod folder with -ModDirectory.'
+    }
+    if ($run -eq $modSource.FullName -or $run.StartsWith($modSource.FullName + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The capture directory must be outside the mod folder.'
+    }
+}
 
 $preferencesSource = $null
 if ($PreferencesFile) {
@@ -106,6 +123,9 @@ $crashes = Join-Path $run 'native-crash'
 New-Item -ItemType Directory -Path $runtime, $storage, $mods, $crashes | Out-Null
 New-Item -ItemType File -Path (Join-Path $runtime '.codex-cne-isolated-runtime') | Out-Null
 New-Item -ItemType File -Path (Join-Path $runtime 'modsList.txt') | Out-Null
+if ($modSource) {
+    Copy-Item -LiteralPath $modSource.FullName -Destination $mods -Recurse
+}
 foreach ($entry in (Get-ChildItem -LiteralPath $sourceRoot -File)) {
     if ($entry.Name -ne 'modsList.txt') { Copy-Item -LiteralPath $entry.FullName -Destination $runtime }
 }
@@ -132,9 +152,9 @@ if ($preferencesSource) {
 $stdout = Join-Path $run 'stdout.log'
 $stderr = Join-Path $run 'stderr.log'
 $childEnv = [ordered]@{
-    NOVAFLARE_DIAGNOSTIC_SONG = 'milf'
-    NOVAFLARE_DIAGNOSTIC_DIFFICULTY = '2'
-    NOVAFLARE_DIAGNOSTIC_MOD = $null
+    NOVAFLARE_DIAGNOSTIC_SONG = $Song
+    NOVAFLARE_DIAGNOSTIC_DIFFICULTY = $Difficulty
+    NOVAFLARE_DIAGNOSTIC_MOD = if ($modSource) { $modSource.Name } else { $null }
     NOVAFLARE_DIAGNOSTIC_BOTPLAY = '1'
     NOVAFLARE_DIAGNOSTIC_VSYNC = $VSync
     NOVAFLARE_FRAME_TIMELINE = (Join-Path $run 'frame-timeline.csv')
@@ -156,6 +176,13 @@ $childEnv = [ordered]@{
     HXCPP_NOVAGC_DIAGNOSTIC_LOG = $null
     HXCPP_NOVAGC_TYPE_TELEMETRY = $null
 }
+if ($BufferNameReserve -ne '') {
+    $childEnv['NOVAFLARE_BUFFER_NAME_RESERVE'] = $BufferNameReserve
+}
+if ($TextureNameReserve -ne '') {
+    $childEnv['NOVAFLARE_TEXTURE_NAME_RESERVE'] = $TextureNameReserve
+}
+$childEnv['NOVAFLARE_FRAME_DRIVER_TRACE'] = $(if ($DriverTrace) { '1' } else { '0' })
 
 function Start-CaptureMonitor([string]$name, [string]$interval) {
     $script = Join-Path $PSScriptRoot "monitor-novaflare-$name.ps1"

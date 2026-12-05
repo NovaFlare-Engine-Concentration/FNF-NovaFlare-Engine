@@ -1,0 +1,175 @@
+diff --git a/project/include/graphics/FrameDriverTrace.h b/project/include/graphics/FrameDriverTrace.h
+new file mode 100644
+index 0000000..90998e7
+--- /dev/null
++++ b/project/include/graphics/FrameDriverTrace.h
+@@ -0,0 +1,21 @@
++#ifndef LIME_GRAPHICS_FRAME_DRIVER_TRACE_H
++#define LIME_GRAPHICS_FRAME_DRIVER_TRACE_H
++
++#include <cstdint>
++
++namespace lime {
++namespace FrameTimeline {
++
++#ifdef HX_WINDOWS
++    bool DriverTraceEnabled();
++    std::uint64_t DriverThreadCycles();
++    void WriteSlowDriverCommand(std::uint64_t frame, std::uint64_t batch,
++        std::uint64_t index, std::uintptr_t address, std::uint64_t begin, std::uint64_t end);
++#else
++    inline bool DriverTraceEnabled() { return false; }
++#endif
++
++}
++}
++
++#endif
+diff --git a/project/include/graphics/RenderThread.h b/project/include/graphics/RenderThread.h
+index 6d3b6df..f452ebd 100644
+--- a/project/include/graphics/RenderThread.h
++++ b/project/include/graphics/RenderThread.h
+@@ -67,6 +67,9 @@ namespace lime {
+         }
+ 
+         explicit operator bool() const noexcept { return invoke != nullptr; }
++#ifdef HX_WINDOWS
++        std::uintptr_t TraceAddress() const noexcept { return reinterpret_cast<std::uintptr_t>(invoke); }
++#endif
+ 
+         void operator()() {
+             invoke(object);
+diff --git a/project/src/backend/sdl/SDLWindow.cpp b/project/src/backend/sdl/SDLWindow.cpp
+index d960555..3d89fdd 100644
+--- a/project/src/backend/sdl/SDLWindow.cpp
++++ b/project/src/backend/sdl/SDLWindow.cpp
+@@ -4,6 +4,7 @@
+ #include "../../graphics/opengl/OpenGL.h"
+ #include "../../graphics/opengl/OpenGLBindings.h"
+ #include <graphics/FrameTimeline.h>
++#include <graphics/FrameDriverTrace.h>
+ #include <graphics/GpuFrameUsage.h>
+ #include <graphics/AndroidPerformanceHints.h>
+ #include <cstdio>
+@@ -557,6 +558,7 @@ namespace lime {
+ 
+ 
+ 	static void SwapGLWindow(SDL_Window* window, const RenderThread& thread, std::uint64_t frame) {
++		const auto prepareStarted = frame && FrameTimeline::DriverTraceEnabled() ? FrameTimeline::Now() : 0;
+ 		GpuFrameUsage::BeforeSwap(window);
+ 		if (frame) {
+ 			FrameTimeline::EndGpu(frame);
+@@ -577,6 +579,8 @@ namespace lime {
+ 				FrameTimeline::Write({"swap_interval", frame, now, now,
+ 					static_cast<std::uint64_t>(interval < 0 ? -interval : interval), 0, mode});
+ 			}
++			if (prepareStarted)
++				FrameTimeline::Write({"driver_swap_prepare", frame, prepareStarted, FrameTimeline::Now(), 0, 0, "end_gpu", 0, "worker"});
+ 			FrameTimeline::Span duration("sdl_gl_swap", frame);
+ 			SDL_GL_SwapWindow(window);
+ 		} else {
+diff --git a/project/src/graphics/FrameTimeline.cpp b/project/src/graphics/FrameTimeline.cpp
+index e22df4a..bd21cd4 100644
+--- a/project/src/graphics/FrameTimeline.cpp
++++ b/project/src/graphics/FrameTimeline.cpp
+@@ -1,4 +1,5 @@
+ #include <graphics/FrameTimeline.h>
++#include <graphics/FrameDriverTrace.h>
+ 
+ #ifdef HX_WINDOWS
+ #include <SDL.h>
+@@ -349,6 +350,33 @@ void RenderBlocked(int depth) {
+     if (now) Write({"queue_full", 0, now, now, static_cast<std::uint64_t>(depth), dispatch.update});
+ }
+ 
++bool DriverTraceEnabled() {
++    static const bool enabled = [] {
++        wchar_t setting[2] = {};
++        return GetEnvironmentVariableW(L"NOVAFLARE_FRAME_DRIVER_TRACE", setting, 2) == 1 && setting[0] == L'1';
++    }();
++    return enabled;
++}
++
++std::uint64_t DriverThreadCycles() {
++    ULONG64 cycles = 0;
++    return QueryThreadCycleTime(GetCurrentThread(), &cycles) ? cycles : 0;
++}
++
++void WriteSlowDriverCommand(std::uint64_t frame, std::uint64_t batch,
++    std::uint64_t index, std::uintptr_t address, std::uint64_t begin, std::uint64_t end) {
++    static const auto minimumTicks = SDL_GetPerformanceFrequency() / 2000;
++    if (end - begin < minimumTicks) return;
++    static const auto module = [] {
++        HMODULE result = nullptr;
++        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++            reinterpret_cast<LPCWSTR>(&DriverTraceEnabled), &result);
++        return reinterpret_cast<std::uintptr_t>(result);
++    }();
++    Write({"driver_slow_command", frame, begin, end, index, module && address >= module ? address - module : 0,
++        "command_index_and_rva", batch, "worker"});
++}
++
+ void BeginGpu(std::uint64_t frame) {
+     if (frame) gpu.Begin(frame);
+ }
+diff --git a/project/src/graphics/RenderThread.cpp b/project/src/graphics/RenderThread.cpp
+index bf94fa4..403ce78 100644
+--- a/project/src/graphics/RenderThread.cpp
++++ b/project/src/graphics/RenderThread.cpp
+@@ -1,5 +1,6 @@
+ #include <graphics/AndroidPerformanceHints.h>
+ #include <graphics/RenderThread.h>
++#include <graphics/FrameDriverTrace.h>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <system_error>
+@@ -464,16 +465,36 @@ namespace lime {
+             const auto dequeuedAt = timelineId ? FrameTimeline::Now() : 0;
+             if (!frame->timelineUpdate) FrameTimeline::BeginGpu(timelineId);
+             const auto driverStarted = timelineId ? FrameTimeline::Now() : 0;
++            const bool traceDriver = timelineId && FrameTimeline::DriverTraceEnabled();
++            const auto startCycles = traceDriver ? FrameTimeline::DriverThreadCycles() : 0;
++            if (traceDriver)
++                FrameTimeline::Write({"driver_gpu_prepare", timelineId, dequeuedAt, driverStarted,
++                    0, 0, "begin_gpu", frame->timelineBatch, "worker"});
+ #endif
+ #ifdef HX_ANDROID
+             AndroidPerformanceHints::BeginWorkerBatch(frame->androidCycle);
+ #endif
+-            for (auto& command : frame->commands) {
+-                if (command) command();
++#ifdef HX_WINDOWS
++            if (traceDriver) {
++                std::uint64_t index = 0;
++                for (auto& command : frame->commands) {
++                    const auto beginning = FrameTimeline::Now();
++                    if (command) command();
++                    const auto ended = FrameTimeline::Now();
++                    FrameTimeline::WriteSlowDriverCommand(timelineId, frame->timelineBatch,
++                        index++, command.TraceAddress(), beginning, ended);
++                }
++            } else
++#endif
++            {
++                for (auto& command : frame->commands) {
++                    if (command) command();
++                }
+             }
+ #ifdef HX_WINDOWS
+             if (timelineId) {
+                 const auto driverEnded = FrameTimeline::Now();
++                const auto endCycles = startCycles ? FrameTimeline::DriverThreadCycles() : 0;
+                 const char* detail = frame->synchronization ? "sync" : "submission";
+                 const char* phase = frame->timelineUpdate ? "update" : "render";
+                 if (frame->mixedTimelinePhase)
+@@ -482,6 +503,10 @@ namespace lime {
+                     static_cast<std::uint64_t>(frame->queueDepth), commandCount, detail, frame->timelineBatch, phase});
+                 FrameTimeline::Write({"driver_batch", timelineId, driverStarted, driverEnded,
+                     commandCount, 0, detail, frame->timelineBatch, phase});
++                if (startCycles && endCycles >= startCycles)
++                    FrameTimeline::Write({"driver_cpu", timelineId, driverStarted, driverEnded,
++                        endCycles - startCycles, static_cast<std::uint64_t>(SDL_ThreadID()),
++                        "thread_cycles", frame->timelineBatch, phase});
+             }
+ #endif
+ #ifdef HX_ANDROID

@@ -47,13 +47,14 @@ class Conductor
 		return lastChange.stepCrochet * 4;
 	}
 
-	public static function getBPMFromSeconds(time:Float)
+	public static function getBPMFromSeconds(time:Float, ?initialBpm:Float)
 	{
+		final firstBpm = initialBpm == null ? bpm : initialBpm;
 		var lastChange:BPMChangeEvent = {
 			stepTime: 0,
 			songTime: 0,
-			bpm: bpm,
-			stepCrochet: stepCrochet
+			bpm: firstBpm,
+			stepCrochet: initialBpm == null ? stepCrochet : calculateCrochet(firstBpm) / 4
 		}
 		for (i in 0...Conductor.bpmChangeMap.length)
 		{
@@ -89,9 +90,9 @@ class Conductor
 			+ ((step - lastChange.stepTime) / (lastChange.bpm / 60) / 4) * 1000; // TODO: make less shit and take BPM into account PROPERLY
 	}
 
-	public static function getStep(time:Float)
+	public static function getStep(time:Float, ?initialBpm:Float)
 	{
-		var lastChange = getBPMFromSeconds(time);
+		var lastChange = getBPMFromSeconds(time, initialBpm);
 		return lastChange.stepTime + (time - lastChange.songTime) / lastChange.stepCrochet;
 	}
 

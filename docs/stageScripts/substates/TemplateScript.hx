@@ -17,15 +17,15 @@ function onCreate() {}
 function onCreatePost() {}
 
 /**
- * 脚本可随游戏更新或实际绘制。帧率上限大于零时限制回调频率，elapsed 包含跳过的游戏时间。
- * Follows updates or drawing. A positive rate caps callbacks, and elapsed includes skipped game time.
+ * 在自定义子界面更新前调用。
+ * Runs before the custom substate updates.
  * @param elapsed 当前更新经过的游戏秒数，已计入时间倍率 - Scaled game seconds for this update
  */
 function onUpdate(elapsed:Float) {}
 
 /**
- * 在同一次脚本更新后调用。
- * Runs after the matching script update.
+ * 在自定义子界面更新后调用。
+ * Runs after the custom substate updates.
  */
 function onUpdatePost() {}
 

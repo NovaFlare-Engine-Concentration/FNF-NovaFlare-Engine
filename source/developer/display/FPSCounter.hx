@@ -6,6 +6,7 @@ class FPSCounter extends Sprite
 	public var title:TextField;
 
 	public var bgSprite:FPSBG;
+	final usageReadout:UsageReadout;
 
 	public function new(x:Float = 10, y:Float = 10)
 	{
@@ -14,7 +15,7 @@ class FPSCounter extends Sprite
 		this.x = x;
 		this.y = y;
 
-		bgSprite = new FPSBG();
+		bgSprite = new FPSBG(140, 68);
 		addChild(bgSprite);
 
 		this.data = new TextField();
@@ -42,10 +43,15 @@ class FPSCounter extends Sprite
 
 		this.data.x += 4;
 		this.title.x -= 12;
+
+		usageReadout = new UsageReadout(bgSprite.width, 14);
+		usageReadout.y = 47;
+		addChild(usageReadout);
 	}
 
 	public function update():Void
 	{
+		usageReadout.update(DataCalc.cpuUsage, DataCalc.gpuUsage);
 		for (label in [this.data, this.title])
 		{
 			if (ClientPrefs.data.rainbowFPS)

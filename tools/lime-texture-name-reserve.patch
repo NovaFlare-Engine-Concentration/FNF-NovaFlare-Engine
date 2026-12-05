@@ -1,0 +1,254 @@
+diff --git a/project/include/graphics/RenderThread.h b/project/include/graphics/RenderThread.h
+index b91a9a6dc91b6d63a4eb26424366ecd08032b7ea..6d3b6dfcf5abd043f409479de1e8a483146a825c 100644
+--- a/project/include/graphics/RenderThread.h
++++ b/project/include/graphics/RenderThread.h
+@@ -192,6 +192,7 @@ namespace lime {
+         bool RecordViewport(int x, int y, int width, int height);
+         bool RecordActiveTexture(bool textureZero);
+         unsigned int TakeBufferName();
++        unsigned int TakeTextureName();
+         
+         template<typename Callable>
+         bool PushCommand(Callable&& command) {
+@@ -269,8 +270,8 @@ namespace lime {
+         bool RequestContextRelease(Deadline deadline);
+         bool WaitForWorkerContext(std::unique_lock<std::mutex>& lock, bool held, Deadline deadline);
+         void ChangeWorkerContext(std::unique_lock<std::mutex>& lock, bool acquire);
+-        void RefillBufferNames();
+-        void ReleaseBufferNames();
++        void RefillGLNames();
++        void ReleaseGLNames();
+         Submission SubmitFrame(bool synchronous, Deadline deadline = (Deadline::max)(), bool draining = false);
+ 
+         SDL_Window* window;
+@@ -286,11 +287,27 @@ namespace lime {
+         std::atomic<int> currentSwapInterval{0};
+         std::atomic<std::uint64_t> swapIntervalRevision{0};
+ 
+-        static constexpr int BufferNameCapacity = 64;
+-        const bool reserveBufferNames;
+-        std::mutex bufferNamesMutex;
+-        std::array<unsigned int, BufferNameCapacity> bufferNames{};
+-        std::atomic<int> bufferNameCount{0};
++        class GLObjectNameReserve {
++        public:
++            explicit GLObjectNameReserve(const char* setting);
++            unsigned int Take();
++
++            template<typename Generate>
++            void Refill(Generate generate);
++
++            template<typename Delete>
++            void Release(Delete remove);
++
++        private:
++            static constexpr int Capacity = 64;
++            const bool enabled;
++            std::mutex mutex;
++            std::array<unsigned int, Capacity> names{};
++            std::atomic<int> count{0};
++        };
++
++        GLObjectNameReserve bufferNames;
++        GLObjectNameReserve textureNames;
+         
+         std::condition_variable condition;
+         std::mutex mutex;
+diff --git a/project/src/graphics/RenderThread.cpp b/project/src/graphics/RenderThread.cpp
+index 56e9967873a576c35a61c7b2f25f87069141678a..72cb4d1d902c0e9551a1eca0698d1637227cecdd 100644
+--- a/project/src/graphics/RenderThread.cpp
++++ b/project/src/graphics/RenderThread.cpp
+@@ -19,14 +19,18 @@ namespace lime {
+     std::atomic<int> RenderThread::activePendingFrames(0);
+     static thread_local RenderThread* currentRenderThread = nullptr;
+ 
+-    static bool BufferNameReserveEnabled() {
+-        const char* configured = std::getenv("NOVAFLARE_BUFFER_NAME_RESERVE");
++    static bool GLNameReserveEnabled(const char* setting) {
++        const char* configured = std::getenv(setting);
+         return !configured || configured[0] != '0';
+     }
+ 
++    RenderThread::GLObjectNameReserve::GLObjectNameReserve(const char* setting)
++        : enabled(GLNameReserveEnabled(setting)) {}
++
+     RenderThread::RenderThread()
+         : window(nullptr), context(nullptr), applicationThread(std::this_thread::get_id()),
+-          swapInterval(1), reserveBufferNames(BufferNameReserveEnabled()) {
++          swapInterval(1), bufferNames("NOVAFLARE_BUFFER_NAME_RESERVE"),
++          textureNames("NOVAFLARE_TEXTURE_NAME_RESERVE") {
+         currentFrame = new Frame();
+         currentFrame->commands.reserve(1024);
+ 
+@@ -321,39 +325,62 @@ namespace lime {
+             std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMS));
+     }
+ 
+-    unsigned int RenderThread::TakeBufferName() {
+-        if (!reserveBufferNames || !IsApplicationThread() || !CanSubmit()) return 0;
+-        std::lock_guard<std::mutex> lock(bufferNamesMutex);
+-        const int count = bufferNameCount.load(std::memory_order_relaxed);
+-        if (count == 0) return 0;
+-        bufferNameCount.store(count - 1, std::memory_order_relaxed);
+-        return bufferNames[count - 1];
++    unsigned int RenderThread::GLObjectNameReserve::Take() {
++        if (!enabled) return 0;
++        std::lock_guard<std::mutex> lock(mutex);
++        const int available = count.load(std::memory_order_relaxed);
++        if (available == 0) return 0;
++        count.store(available - 1, std::memory_order_relaxed);
++        return names[available - 1];
+     }
+ 
+-    void RenderThread::RefillBufferNames() {
+-#ifdef LIME_OPENGL
+-        if (!reserveBufferNames) return;
+-        const int count = bufferNameCount.load(std::memory_order_relaxed);
+-        if (count > BufferNameCapacity / 2 || !CHECK_EXT(glGenBuffers)) return;
++    template<typename Generate>
++    void RenderThread::GLObjectNameReserve::Refill(Generate generate) {
++        if (!enabled || !generate) return;
++        const int available = count.load(std::memory_order_relaxed);
++        if (available > Capacity / 2) return;
+ 
+         // The application thread can keep taking prepared names during the driver call.
+-        std::array<GLuint, BufferNameCapacity> generated{};
+-        glGenBuffers(BufferNameCapacity - count, generated.data());
+-        std::lock_guard<std::mutex> lock(bufferNamesMutex);
+-        int available = bufferNameCount.load(std::memory_order_relaxed);
+-        for (const GLuint name : generated) {
+-            if (name != 0) bufferNames[available++] = name;
++        std::array<unsigned int, Capacity> generated{};
++        generate(Capacity - available, generated.data());
++        std::lock_guard<std::mutex> lock(mutex);
++        int remaining = count.load(std::memory_order_relaxed);
++        for (const unsigned int name : generated) {
++            if (name != 0) names[remaining++] = name;
+         }
+-        bufferNameCount.store(available, std::memory_order_relaxed);
++        count.store(remaining, std::memory_order_relaxed);
++    }
++
++    template<typename Delete>
++    void RenderThread::GLObjectNameReserve::Release(Delete remove) {
++        std::lock_guard<std::mutex> lock(mutex);
++        const int available = count.exchange(0, std::memory_order_relaxed);
++        if (available && remove) remove(available, names.data());
++    }
++
++    unsigned int RenderThread::TakeBufferName() {
++        if (!IsApplicationThread() || !CanSubmit()) return 0;
++        return bufferNames.Take();
++    }
++
++    unsigned int RenderThread::TakeTextureName() {
++        if (!IsApplicationThread() || !CanSubmit()) return 0;
++        return textureNames.Take();
++    }
++
++    void RenderThread::RefillGLNames() {
++#ifdef LIME_OPENGL
++        bufferNames.Refill(glGenBuffers);
++        textureNames.Refill(glGenTextures);
+ #endif
+     }
+ 
+-    void RenderThread::ReleaseBufferNames() {
++    void RenderThread::ReleaseGLNames() {
+ #ifdef LIME_OPENGL
+-        std::lock_guard<std::mutex> lock(bufferNamesMutex);
+-        const int count = bufferNameCount.exchange(0, std::memory_order_relaxed);
+-        if (count && IsContextCurrent() && CHECK_EXT(glDeleteBuffers))
+-            glDeleteBuffers(count, bufferNames.data());
++        // SDL can reuse the same handle when the Android GL context is recreated.
++        const bool current = IsContextCurrent();
++        bufferNames.Release(current ? glDeleteBuffers : nullptr);
++        textureNames.Release(current ? glDeleteTextures : nullptr);
+ #endif
+     }
+ 
+@@ -362,7 +389,7 @@ namespace lime {
+         contextState = acquire ? ContextState::Acquiring : ContextState::Releasing;
+         lock.unlock();
+ 
+-        if (!acquire) ReleaseBufferNames();
++        if (!acquire) ReleaseGLNames();
+         const bool changed = (!acquire || targetContext) && window && SDL_GL_MakeCurrent(window, targetContext) == 0;
+         if (!changed) {
+             std::fprintf(stderr, "RenderThread::Run: Failed to %s context: %s\n", acquire ? "bind" : "release", SDL_GetError());
+@@ -370,7 +397,7 @@ namespace lime {
+         const bool contextHeld = IsContextCurrent();
+         if (acquire && contextHeld) {
+             ApplySwapInterval();
+-            RefillBufferNames();
++            RefillGLNames();
+         }
+ 
+         lock.lock();
+@@ -441,7 +468,7 @@ namespace lime {
+ #ifdef HX_ANDROID
+             AndroidPerformanceHints::BeginWorkerBatch(frame->androidCycle);
+ #endif
+-            RefillBufferNames();
++            RefillGLNames();
+             for (auto& command : frame->commands) {
+                 if (command) command();
+             }
+diff --git a/project/src/graphics/opengl/OpenGLBindings.cpp b/project/src/graphics/opengl/OpenGLBindings.cpp
+index 311bec2fb5a343452c9cfc0adaa0d5636f670473..08b2f962c4153b2906d7a5eba73c1db9ab698640 100644
+--- a/project/src/graphics/opengl/OpenGLBindings.cpp
++++ b/project/src/graphics/opengl/OpenGLBindings.cpp
+@@ -2640,36 +2640,33 @@ namespace lime {
+ 	}
+ 
+ 
+-	int lime_gl_create_texture () {
+-
+-		if (OpenGLBindings::renderThread && OpenGLBindings::isMultiThreaded) {
+-			return OpenGLBindings::renderThread->RunCommandAndWait<int> (__func__, [] () {
++	namespace {
++		int CreateTextureName (const char* operation) {
++			const auto generate = [] () {
+ 				GLuint id = 0;
+ 				glGenTextures (1, &id);
+ 				return id;
+-			});
+-		} else {
+-			GLuint id = 0;
+-			glGenTextures (1, &id);
+-			return id;
++			};
++
++			auto* thread = OpenGLBindings::renderThread;
++			if (!thread || !OpenGLBindings::isMultiThreaded) return generate ();
++			const auto available = thread->TakeTextureName ();
++			if (available != 0) return available;
++			return thread->RunCommandAndWait<int> (operation, generate);
+ 		}
++	}
++
++
++	int lime_gl_create_texture () {
++
++		return CreateTextureName (__func__);
+ 
+ 	}
+ 
+ 
+ 	HL_PRIM int HL_NAME(hl_gl_create_texture) () {
+ 
+-		if (OpenGLBindings::renderThread && OpenGLBindings::isMultiThreaded) {
+-			return OpenGLBindings::renderThread->RunCommandAndWait<int> (__func__, [] () {
+-				GLuint id = 0;
+-				glGenTextures (1, &id);
+-				return id;
+-			});
+-		} else {
+-			GLuint id = 0;
+-			glGenTextures (1, &id);
+-			return id;
+-		}
++		return CreateTextureName (__func__);
+ 
+ 	}
+ 

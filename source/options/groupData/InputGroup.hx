@@ -26,6 +26,13 @@ class InputGroup extends OptionCata
 
 		var option:Option = new Option(this, 'chartEditorPadSize', INT, [64, 120, 'px']);
 		addOption(option);
+
+		#if (mobile && FLX_MOUSE)
+		var option:Option = new Option(this, 'PointerLayout', STATE);
+		option.setLanguageOverride('Pointer Layout', 'Edit virtual controls');
+		option.onChange = mobile.input.VirtualPointerOverlay.openLayoutSettings;
+		addOption(option);
+		#end
 		
 		/////--TouchGame--\\\\\
 

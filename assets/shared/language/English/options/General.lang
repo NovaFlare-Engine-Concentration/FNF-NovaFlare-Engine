@@ -1,8 +1,6 @@
 General => General
 
 framerate => Update Framerate Cap
-scriptUpdateRate => Script Update Rate Cap
-scriptUpdateFrameLimit => Scripts Follow Rendering
 drawFramerate => Draw Framerate Cap
 lockRender => Independent Rendering
 language => Engine Language

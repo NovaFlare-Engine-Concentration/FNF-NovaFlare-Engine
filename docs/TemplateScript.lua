@@ -43,8 +43,7 @@ function onStepHit()
 end
 
 function onUpdate(elapsed)
-	-- Follows game updates by default and follows drawing when that mode is enabled.
-	-- A positive script rate caps callbacks. elapsed includes skipped game time and respects time scaling.
+	-- Runs before the gameplay update. elapsed is the scaled time in seconds.
 end
 
 function onUpdatePost(elapsed)

@@ -7,7 +7,7 @@ Visble => 显示设置
 hideHud => 隐藏UI
 showComboNum => 连击数字
 showRating => 评级贴图
-opponentStrums => 显示对手箭头
+opponentStrums => 显示对手的箭头
 judgementCounter => 判定计数板
 keyboardViewer => 键盘反馈
 
@@ -23,7 +23,7 @@ healthBarAlpha => 透明度
 oldHealthBarVersion => 旧版血条
 Combo => 连击设置
 comboColor => 评级颜色关联
-comboOffsetFix => 偏移修复
+comboOffsetFix => 修复偏移
 
 
 KeyBoard => 键盘反馈
@@ -37,7 +37,7 @@ KeyBoardSubState => 调色盘
 Camera => 摄像机
 
 camZooms => 节奏缩放
-scoreZoom => 分数栏Beat
+scoreZoom => 分数栏缩放
 
 
 pauseButton => 暂停键

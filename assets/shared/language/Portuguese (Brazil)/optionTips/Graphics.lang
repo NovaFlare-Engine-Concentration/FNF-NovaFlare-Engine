@@ -12,6 +12,7 @@ rainbowFPS => Mudar cor conforme o FPS
 memoryType => Dados de exibição de memória
 fpsScale => Tamanho
 fpsDisplayMode => Alterna o contador de desempenho entre TPS e FPS
+fpsRefreshInterval => Intervalo entre atualizações dos valores. O padrão é 100 ms.
 
 
 Watermark => Marca d'água

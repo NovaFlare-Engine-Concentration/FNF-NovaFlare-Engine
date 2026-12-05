@@ -11,6 +11,7 @@ rainbowFPS => Colores cambiantes para los FPS
 memoryType => Datos de memoria mostrados
 fpsScale => Tamaño del contador
 fpsDisplayMode => Modo de visualización de rendimiento
+fpsRefreshInterval => Intervalo de actualización
 
 Watermark => Marca de agua
 

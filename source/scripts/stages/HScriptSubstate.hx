@@ -46,17 +46,9 @@ class HScriptSubstate extends MusicBeatSubstate {
 	}
 
 	override function update(elapsed:Float) {
-		final scriptElapsed = general.backend.NovaFlareGame.scriptElapsedForUpdate(elapsed);
-		if (scriptElapsed != null) stateScripts.call("onUpdate", [scriptElapsed]);
+		stateScripts.call("onUpdate", [elapsed]);
 		super.update(elapsed);
-		if (scriptElapsed != null) stateScripts.call("onUpdatePost");
-	}
-
-	override public function drawUpdate(elapsed:Float):Void {
-		final runScriptUpdate = general.backend.NovaFlareGame.scriptUpdateActive;
-		if (runScriptUpdate) stateScripts.call("onUpdate", [general.backend.NovaFlareGame.scriptUpdateElapsed]);
-		super.drawUpdate(elapsed);
-		if (runScriptUpdate) stateScripts.call("onUpdatePost");
+		stateScripts.call("onUpdatePost");
 	}
 
 	override function draw() {
@@ -110,7 +102,7 @@ class HScriptSubstate extends MusicBeatSubstate {
 
 	override function sectionHit() {
 		stateScripts.call("onSectionHit");
-		super.beatHit();
+		super.sectionHit();
 	}
 
 	override function destroy() {

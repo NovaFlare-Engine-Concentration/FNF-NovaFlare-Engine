@@ -38,7 +38,7 @@ private typedef LuaHScriptSnippet =
 {
 	final origin:String;
 	final raw:String;
-	final prepared:String;
+	final insertedDeclarations:Array<Int>;
 }
 #end
 
@@ -87,12 +87,24 @@ class HScriptBase
 {
 	public static var parser:Parser = new Parser();
 	public static var syntaxFixEnabled:Bool = true;
-	private static var _syntaxFixRegex:EReg = ~/(\bvar\s+)?(\b[a-zA-Z0-9_]+)\s*=\s*new\s+([a-zA-Z0-9_]+)/g;
+	private static final _syntaxFixRegex:EReg = ~/\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|~\/(?:\\[\s\S]|[^\/\\\r\n])*\/[A-Za-z]*|\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*new(?=\s)/g;
 
-	public static function fixSyntax(code:String):String
+	public static function fixSyntax(code:String, ?insertedDeclarations:Array<Int>):String
 	{
-		if (!syntaxFixEnabled) return code;
-		return _syntaxFixRegex.replace(code, "var $2:$3 = new $3");
+		if (!syntaxFixEnabled || code == null || code.indexOf('new') == -1) return code;
+		return _syntaxFixRegex.map(code, match ->
+		{
+			final statement = match.matched(0);
+			if (match.matched(1) == null) return statement;
+
+			final start = match.matchedPos().pos;
+			var previous = start - 1;
+			while (previous >= 0 && StringTools.isSpace(code, previous)) previous--;
+			if (previous >= 0 && ';{}'.indexOf(code.charAt(previous)) == -1) return statement;
+
+			if (insertedDeclarations != null) insertedDeclarations.push(start);
+			return 'var ' + statement;
+		});
 	}
 
 	public var interp:Interp;
@@ -509,6 +521,7 @@ class HScriptBase
 				var call = getLuaCallSite(callerSource, callerLine, callerFunction);
 				var snippetOrigin:String = null;
 				var originalCode = codeToRun;
+				final insertedDeclarations:Array<Int> = [];
 
 				#if HSCRIPT_ALLOWED
 				#if (cpp && (windows || android))
@@ -534,7 +547,7 @@ class HScriptBase
 						nativeSnapshotEntered = true;
 					}
 					#end
-					codeToRun = HScriptBase.fixSyntax(codeToRun);
+					codeToRun = HScriptBase.fixSyntax(codeToRun, insertedDeclarations);
 					if (varsToBring != null)
 					{
 						for (key in Reflect.fields(varsToBring))
@@ -569,7 +582,7 @@ class HScriptBase
 						nativeSnapshotEntered = false;
 					}
 					#end
-					reportLuaHScriptError(funk, call, {origin: snippetOrigin, raw: originalCode, prepared: codeToRun}, e);
+					reportLuaHScriptError(funk, call, {origin: snippetOrigin, raw: originalCode, insertedDeclarations: insertedDeclarations}, e);
 				}
 				#if (cpp && (windows || android))
 				if (nativeSnapshotEntered)
@@ -680,7 +693,7 @@ end
 		if (snippet.origin != null && origin == snippet.origin)
 		{
 			var offset = typed != null ? typed.pmin : expression.pmin;
-			originalOffset = LuaHScriptErrorLocation.originalOffset(snippet.raw, snippet.prepared, offset, _syntaxFixRegex);
+			originalOffset = LuaHScriptErrorLocation.originalOffset(snippet.raw, offset, snippet.insertedDeclarations);
 			if (originalOffset != null) location = ' [HScript line ${LuaHScriptErrorLocation.lineAt(snippet.raw, originalOffset)}]';
 		}
 		else if (snippet.origin != null && LuaSnippetInterp.isSnippetOrigin(origin))

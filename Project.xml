@@ -338,6 +338,7 @@
 		
 		<haxedef name="HXCPP_CATCH_SEGV"/>
 	</section>
+	<haxedef name="HXCPP_DEBUG_LINK" if="android" />
 
 	<haxedef name="hscriptPos" if="HSCRIPT_ALLOWED" />
 	<haxedef name="STAR_CLASSES" if="HSCRIPT_ALLOWED" />

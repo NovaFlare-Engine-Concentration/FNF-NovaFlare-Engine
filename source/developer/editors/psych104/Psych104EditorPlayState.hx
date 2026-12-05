@@ -70,6 +70,7 @@ class Psych104EditorPlayState extends MusicBeatSubstate
 	public function new(noteList:Array<Note>, allVocals:Array<FlxSound>)
 	{
 		super();
+		catchUpRhythmSteps = true;
 		
 		/* setting up some important data */
 		this.vocals = allVocals[0];
@@ -189,10 +190,14 @@ class Psych104EditorPlayState extends MusicBeatSubstate
 			Conductor.songPosition += elapsed * 1000 * playbackRate;
 			if (Conductor.songPosition >= 0)
 			{
-				var timeDiff:Float = Math.abs((inst.time + Conductor.offset) - Conductor.songPosition);
-				Conductor.songPosition = FlxMath.lerp(inst.time + Conductor.offset, Conductor.songPosition, Math.exp(-elapsed * 2.5));
-				if (timeDiff > 1000 * playbackRate)
-					Conductor.songPosition = Conductor.songPosition + 1000 * FlxMath.signOf(timeDiff);
+				final audioPosition = inst.time + Conductor.offset;
+				if (Math.abs(audioPosition - Conductor.songPosition) > 1000 * playbackRate)
+				{
+					Conductor.songPosition = audioPosition;
+					synchronizeRhythmStep();
+				}
+				else
+					Conductor.songPosition = FlxMath.lerp(audioPosition, Conductor.songPosition, Math.exp(-elapsed * 2.5));
 			}
 		}
 

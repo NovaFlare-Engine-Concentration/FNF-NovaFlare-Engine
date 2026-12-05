@@ -4,6 +4,7 @@ package mobile.input;
 import flixel.FlxG;
 import haxe.ds.IntMap;
 import haxe.ds.StringMap;
+import mobile.input.VirtualPointerLayoutEditor.VirtualPointerAction;
 import openfl.display.InteractiveObject;
 import openfl.display.Sprite;
 import openfl.display.Stage;
@@ -11,6 +12,7 @@ import openfl.events.Event;
 import openfl.events.MouseEvent;
 import openfl.events.TouchEvent;
 import openfl.geom.Point;
+import openfl.geom.Rectangle;
 
 /** Stage-level mobile controls shared by all three engine entry points. */
 class VirtualPointerOverlay extends Sprite
@@ -22,9 +24,13 @@ class VirtualPointerOverlay extends Sprite
     var pointer:Sprite;
     final panel:VirtualPointerPanel;
     final keyboardInput:VirtualPointerKeyboardInput;
+    final controls:VirtualPointerLayout;
+    var editor:VirtualPointerLayoutEditor;
     var mouse:VirtualMouse;
     var active:Bool = false;
     var closeRequested:Bool = false;
+    var editRequested:Bool = false;
+    var closeAfterEdit:Bool = false;
     var keyboardVisible:Bool = false;
     var sensitivity:Float = 0.5;
     var synthesized:Bool = false;
@@ -54,6 +60,14 @@ class VirtualPointerOverlay extends Sprite
         stage.addChild(instance);
     }
 
+    public static function openLayoutSettings():Void
+    {
+        if (instance == null) return;
+        if (!instance.active) instance.closeAfterEdit = true;
+        instance.setActive(true);
+        if (instance.active) instance.editRequested = true;
+    }
+
     function new(stage:Stage)
     {
         super();
@@ -75,6 +89,8 @@ class VirtualPointerOverlay extends Sprite
         pointer.graphics.endFill();
         panel = new VirtualPointerPanel();
         keyboardInput = new VirtualPointerKeyboardInput(stage);
+        controls = VirtualPointerLayout.load();
+        sensitivity = controls.sensitivity;
         addChild(panel);
         addChild(keyboardInput.ime);
         addChild(pointer);
@@ -131,11 +147,13 @@ class VirtualPointerOverlay extends Sprite
     function onDeactivate(_:Event):Void
     {
         if (active) releaseAll();
+        if (editor != null) editor.layout(surfaceWidth, surfaceHeight);
     }
 
     function onWindowDeactivate():Void
     {
         if (active) releaseAll();
+        if (editor != null) editor.layout(surfaceWidth, surfaceHeight);
     }
 
     function onWindowActivate():Void
@@ -157,13 +175,19 @@ class VirtualPointerOverlay extends Sprite
             rootStage.setChildIndex(this, rootStage.numChildren - 1);
         if (!active) return;
         if (rootStage.stageWidth != surfaceWidth || rootStage.stageHeight != surfaceHeight) layout();
+        if (editRequested)
+        {
+            editRequested = false;
+            openEditor();
+        }
         if (mouse == null || FlxG.mouse != mouse)
         {
             mouse = VirtualMouse.install();
             if (mouse == null) return;
             mouse.setVirtualActive(true);
         }
-        pointer.visible = !mouse.visible;
+        pointer.visible = editor == null && !mouse.visible;
+        if (editor != null) return;
         var position = FlxG.game.localToGlobal(new Point(mouse.virtualX, mouse.virtualY));
         pointer.x = position.x;
         pointer.y = position.y;
@@ -174,6 +198,7 @@ class VirtualPointerOverlay extends Sprite
     {
         if (active == value) return;
         closeRequested = false;
+        editRequested = false;
         if (value)
         {
             mouse = VirtualMouse.install();
@@ -194,6 +219,8 @@ class VirtualPointerOverlay extends Sprite
         }
         else
         {
+            closeAfterEdit = false;
+            dismissEditor();
             releaseAll();
             active = false;
             lime.system.System.setHint(VIRTUAL_POINTER_HINT, "0");
@@ -253,6 +280,18 @@ class VirtualPointerOverlay extends Sprite
         if (!active || mouse == null) return;
         event.stopImmediatePropagation();
         var id = event.touchPointID;
+        if (editor != null)
+        {
+            var type = switch (event.type)
+            {
+                case TouchEvent.TOUCH_BEGIN: "begin";
+                case TouchEvent.TOUCH_MOVE: "move";
+                case TouchEvent.TOUCH_END: "end";
+                default: null;
+            };
+            if (type != null) editor.handleTouch(type, id, event.stageX, event.stageY);
+            return;
+        }
         if (event.type == TouchEvent.TOUCH_BEGIN)
         {
             beginTouch(event);
@@ -291,12 +330,18 @@ class VirtualPointerOverlay extends Sprite
             {
                 sensitivityTouch = -1;
                 panel.setPressed('sensitivity', false);
+                controls.save();
             }
             else if (action == 'close')
             {
                 release(action);
                 // OpenFL dispatches TOUCH_TAP after TOUCH_END for the same touch.
                 closeRequested = panel.actionAt(event.stageX, event.stageY) == 'close';
+            }
+            else if (action == 'layout')
+            {
+                release(action);
+                editRequested = panel.actionAt(event.stageX, event.stageY) == 'layout';
             }
             else if (action != null) release(action);
             touches.remove(id);
@@ -382,6 +427,7 @@ class VirtualPointerOverlay extends Sprite
     function changeSensitivity(x:Float):Void
     {
         sensitivity = panel.sensitivityAt(x);
+        controls.sensitivity = sensitivity;
         panel.setSensitivity(sensitivity);
     }
 
@@ -401,7 +447,7 @@ class VirtualPointerOverlay extends Sprite
                 releaseAll();
                 keyboardVisible = !keyboardVisible;
                 layout();
-            case 'close':
+            case 'close', 'layout':
             default:
                 keyboardInput.press(action);
                 updateModifierHighlights();
@@ -432,6 +478,40 @@ class VirtualPointerOverlay extends Sprite
     function processKeyQueue():Void
     {
         if (active) keyboardInput.update();
+    }
+
+    function openEditor():Void
+    {
+        if (editor != null) return;
+        releaseAll();
+        keyboardVisible = false;
+        panel.visible = false;
+        pointer.visible = false;
+        final actions:Array<VirtualPointerAction> = [];
+        for (action in ["left", "right", "wheel", "back", "copy", "paste"])
+            actions.push({action: action, label: VirtualPointerPanel.actionLabel(action) ?? action});
+        for (row in VirtualPointerKeyboard.rows)
+            for (key in row)
+                actions.push({action: key.action, label: VirtualPointerPanel.actionLabel(key.action) ?? key.label});
+        editor = new VirtualPointerLayoutEditor(controls, actions, new Rectangle(0, 0, surfaceWidth, surfaceHeight), finishEditing);
+        addChild(editor);
+    }
+
+    function finishEditing():Void
+    {
+        dismissEditor();
+        closeRequested = closeAfterEdit;
+        closeAfterEdit = false;
+    }
+
+    function dismissEditor():Void
+    {
+        if (editor == null) return;
+        removeChild(editor);
+        editor = null;
+        panel.visible = true;
+        sensitivity = controls.sensitivity;
+        layout();
     }
 
     function dispatchMouse(type:String, delta:Int = 0, cancelClick:Bool = false):Void
@@ -486,7 +566,8 @@ class VirtualPointerOverlay extends Sprite
         surfaceWidth = rootStage.stageWidth;
         surfaceHeight = rootStage.stageHeight;
         wheelStep = Math.max(8.0, Math.min(surfaceWidth / 56, surfaceHeight / 36));
-        panel.layout(surfaceWidth, surfaceHeight, keyboardVisible, sensitivity);
+        panel.layout(surfaceWidth, surfaceHeight, keyboardVisible, controls);
+        if (editor != null) editor.layout(surfaceWidth, surfaceHeight);
         for (action in held.keys()) panel.setPressed(action, true);
         panel.setPressed('wheel', wheelTouch != -1);
         updateModifierHighlights();

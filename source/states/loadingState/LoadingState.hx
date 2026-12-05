@@ -2,7 +2,7 @@
 
 import haxe.Json;
 
-import sys.thread.Mutex;
+import haxe.Timer;
 
 import lime.utils.Assets;
 import lime.system.ThreadPool;
@@ -27,6 +27,12 @@ import games.backend.StageData;
 import games.backend.Rating;
 import games.cutscenes.DialogueBoxPsych;
 
+private typedef PreparedBitmap =
+{
+	final path:String;
+	final bitmap:BitmapData;
+}
+
 class LoadingState extends MusicBeatState
 {
 	public static var instance:LoadingState = null;
@@ -35,12 +41,14 @@ class LoadingState extends MusicBeatState
 	public var loaded(get, set):Int;
 	public var loadMax:Int = 0;
 
-	var requestedBitmaps:Map<String, BitmapData> = []; //储存下加载的纹理，再最后进入playstate的时候输出总结
+	static inline var IMAGE_CACHE_BUDGET_SECONDS:Float = 0.002;
+	static inline var IMAGES_PER_UPDATE:Int = 4;
+	var readyBitmaps:Array<PreparedBitmap> = [];
+	var nextBitmap:Int = 0;
+	var switching:Bool = false;
 
 	var loadThread:ThreadPool = null; //真正加载时的总线程池
 	var prepareEvent:ThreadEvent = null;
-
-	var prepareMutex:Mutex = new Mutex(); //准备资源锁，这是为了防止数据提前被主线程接收
 
 	static var isPlayState:Bool = false; //如果是要进入playstate
 	static var lastSongLoaded:String = null; //最后一次加载的歌曲/模组缓存上下文
@@ -93,30 +101,20 @@ class LoadingState extends MusicBeatState
 		return v;
 	}
 
-	function set_curPercent(v:Float):Float {
-		if (curPercent == v) return v;
-		curPercent = v;
+	function set_curPercent(value:Float):Float
+	{
+		curPercent = value;
+		final progress = Math.floor(value * 10000);
+		if (progress == displayedProgress) return value;
+		displayedProgress = progress;
 
-		bar.scale.x = button.width / 2 + (FlxG.width - button.width) * curPercent;
-		button.x = FlxG.width * curPercent - button.width * curPercent;
+		bar.scale.x = button.width / 2 + (FlxG.width - button.width) * value;
+		button.x = (FlxG.width - button.width) * value;
 		bar.updateHitbox();
-		button.updateHitbox();
-		var precent:Float = Math.floor(curPercent * 10000) / 100;
-		if (precent % 1 == 0)
-			precentText.text = precent + '.00%';
-		else if ((precent * 10) % 1 == 0)
-			precentText.text = precent + '0%';
-		else
-			precentText.text = precent + '%'; // 修复显示问题
 
-		if (curPercent == 1)
-		{
-			FlxTimer.wait(0.1, () -> {
-				onLoad();
-			});
-		}
-
-		return v;
+		final fraction = StringTools.lpad(Std.string(progress % 100), '0', 2);
+		precentText.text = '${Std.int(progress / 100)}.$fraction%';
+		return value;
 	}
 
 	static function getNextState(target:FlxState, stopMusic = false, intrusive:Bool = true):FlxState
@@ -152,7 +150,7 @@ class LoadingState extends MusicBeatState
 		{
 			var loader = new LoadingState(target, stopMusic);
 			instance = loader;
-			DataPreload.startPrepare();
+			DataPreload.startPrepare(Std.downcast(target, PlayState));
 			loader.startThreads();
 			while (true)
 			{
@@ -164,6 +162,7 @@ class LoadingState extends MusicBeatState
 					loader.songsToPrepare = [];
 					if (loader.loadThread != null) loader.loadThread.cancel(); // kill all workers safely
 					loader.loadThread = null;
+					if (instance == loader) instance = null;
 					break;
 				}
 				else
@@ -185,6 +184,7 @@ class LoadingState extends MusicBeatState
 
 	var intendedPercent:Float = 0;
 	var curPercent(null, set):Float = 0;
+	var displayedProgress:Int = 0;
 	var precentText:FlxText;
 	var loads:FlxSprite;
 
@@ -254,16 +254,14 @@ class LoadingState extends MusicBeatState
 		FlxG.signals.postUpdate.addOnce(function()
 		{
 			prepareEvent = ThreadEvent.create(function() {
-				prepareMutex.acquire();
 				try
 				{
-					DataPreload.startPrepare();
+					DataPreload.startPrepare(Std.downcast(target, PlayState));
 				}
 				catch (error:haxe.Exception)
 				{
 					trace('Could not finish preparing the song preload queue: ${error.message}');
 				}
-				prepareMutex.release();
 			}, startThreads);
 		});
 	}
@@ -301,8 +299,16 @@ class LoadingState extends MusicBeatState
 	{
 		super.update(elapsed);
 
-		loads.angle += 1.5;
+		if (switching) return;
+		if (checkLoaded())
+		{
+			switching = true;
+			curPercent = 1;
+			onLoad();
+			return;
+		}
 
+		loads.angle += 1.5;
 		if (curPercent != intendedPercent)
 		{
 			if (Math.abs(curPercent - intendedPercent) < 0.005)
@@ -312,10 +318,8 @@ class LoadingState extends MusicBeatState
 		};
 	}
 
-	function onLoad() //加载完毕进行跳转
+	function onLoad()
 	{
-		if (!checkLoaded()) return;
-
 		if (stopMusic && FlxG.sound.music != null)
 			FlxG.sound.music.stop();
 		if (FreeplayState.vocalsPlayer1 != null)
@@ -325,7 +329,7 @@ class LoadingState extends MusicBeatState
 		soundsToPrepare = [];
 		musicToPrepare = [];
 		songsToPrepare = [];
-		requestedBitmaps.clear();
+		readyBitmaps.resize(0);
 
 		if (loadThread != null) {
 			loadThread.cancel();
@@ -343,37 +347,58 @@ class LoadingState extends MusicBeatState
 		if (!isPlayState)
 			GCManager.enable(true);
 
+		final nextState = target;
+		target = null;
+		if (instance == this) instance = null;
+
 		if (isPlayState)
 		{
 			isPlayState = false;
 			FlxTransitionableState.skipNextTransIn = true;
 			FlxTransitionableState.skipNextTransOut = true;
-			MusicBeatState.switchState(new PlayState());
+			MusicBeatState.switchState(Std.isOfType(nextState, PlayState) ? nextState : new PlayState());
 		}
 		else
-		{
-			requestedBitmaps.clear();
-			MusicBeatState.switchState(target);
-		}
+			MusicBeatState.switchState(nextState);
 	}
 
 	function checkLoaded():Bool
 	{
 		if (waitPrepare) return false;
-		for (key => bitmap in requestedBitmaps)
+		cacheReadyBitmaps();
+		return loaded >= loadMax;
+	}
+
+	function cacheReadyBitmaps():Void
+	{
+		if (nextBitmap >= readyBitmaps.length) return;
+		final deadline = Timer.stamp() + IMAGE_CACHE_BUDGET_SECONDS;
+		var remaining = IMAGES_PER_UPDATE;
+		do
 		{
-			if (bitmap != null && Paths.cacheBitmap(key, bitmap, false) != null) {
-				trace('IMAGE: finished preloading image $key');
-			} else
-				trace('IMAGE: failed to cache image $key');
+			final entry = readyBitmaps[nextBitmap];
+			readyBitmaps[nextBitmap++] = null;
+			if (Cache.currentTrackedAssets.exists(entry.path) || Paths.cacheBitmap(entry.path, entry.bitmap, false) != null)
+				trace('IMAGE: finished preloading image ${entry.path}');
+			else
+				trace('IMAGE: failed to cache image ${entry.path}');
+			addLoadCount();
+			remaining--;
 		}
-		return (loaded >= loadMax);
+		while (remaining > 0 && nextBitmap < readyBitmaps.length && Timer.stamp() < deadline);
+
+		if (nextBitmap == readyBitmaps.length)
+		{
+			readyBitmaps.resize(0);
+			nextBitmap = 0;
+		}
 	}
 
 	public function startThreads()
 	{
 		clearInvalids();
-		requestedBitmaps.clear();
+		readyBitmaps.resize(0);
+		nextBitmap = 0;
 		loadMax = imagesToPrepare.length + soundsToPrepare.length + musicToPrepare.length + songsToPrepare.length;
 		loaded = 0;
 
@@ -400,6 +425,8 @@ class LoadingState extends MusicBeatState
 			});
 
 
+		// Workers read a fixed snapshot while the main thread adds new textures to the cache.
+		final cachedImages = [for (path in Cache.currentTrackedAssets.keys()) path => true];
 		for (image in imagesToPrepare) {
 			threadWork(() ->
 			{
@@ -408,7 +435,7 @@ class LoadingState extends MusicBeatState
 
 				#if MODS_ALLOWED
 				realPath = Paths.modsImages(image);
-				if (Cache.currentTrackedAssets.exists(realPath))
+				if (cachedImages.exists(realPath))
 				{
 					return {type:'image', path: realPath, file: null, alreadyLoaded: true, error: null};
 				}
@@ -423,7 +450,7 @@ class LoadingState extends MusicBeatState
 				#end
 				{
 					realPath = Paths.getPath('images/$image.png', IMAGE);
-					if (Cache.currentTrackedAssets.exists(realPath))
+					if (cachedImages.exists(realPath))
 					{
 						return {type:'image', path: realPath, file: null, alreadyLoaded: true, error: null};
 					}
@@ -448,8 +475,10 @@ class LoadingState extends MusicBeatState
 				case 'sound', 'song', 'music':
 					trace(msg.type.toUpperCase() + ': finished preloading ' + msg.path);
 				case 'image':
-					if (!msg.alreadyLoaded) {
-						requestedBitmaps.set(msg.path, msg.file);
+					if (!msg.alreadyLoaded)
+					{
+						readyBitmaps.push({path: msg.path, bitmap: cast msg.file});
+						return;
 					}
 			}
 			addLoadCount();

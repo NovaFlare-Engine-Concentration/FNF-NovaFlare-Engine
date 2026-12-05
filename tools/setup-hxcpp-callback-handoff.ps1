@@ -36,6 +36,13 @@ $profiles = @(
 )
 $profile = $profiles | Where-Object {$currentHash -eq $_.original -or $currentHash -eq $_.patched} | Select-Object -First 1
 if (-not $profile) {
+  $source = [IO.File]::ReadAllText($target)
+  $handoffGuard = '(?m)^void RegisterCurrentThread\(void \*inTopOfStack\)\r?\n\{\r?\n(?:[ \t]*//[^\r\n]*\r?\n)*[ \t]+AutoLock callbackHandoffLock\(\*gThreadStateChangeLock\);'
+  if ($source -cmatch $handoffGuard) {
+    if ($Rollback) { throw 'The callback handoff fix is part of this hxcpp revision.' }
+    Write-Output "Verified integrated callback handoff lock: $target ($currentHash)"
+    return
+  }
   throw "Unsupported hxcpp Immix.cpp hash $currentHash. Preserve local changes and review the runtime before patching."
 }
 $originalHash = $profile.original

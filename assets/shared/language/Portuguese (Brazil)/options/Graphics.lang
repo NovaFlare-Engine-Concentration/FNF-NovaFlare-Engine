@@ -12,6 +12,7 @@ rainbowFPS => FPS colorido
 memoryType => Tipo de Memória
 fpsScale => Tamanho do contador de FPS
 fpsDisplayMode => Modo de Exibição do FPS
+fpsRefreshInterval => Intervalo de atualização
 
 
 Watermark => Marca d'água

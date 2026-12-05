@@ -28,12 +28,6 @@ class GraphicsGroup extends OptionCata
 		addOption(option);
 		option.onChange = onChangeFramerate;
 
-		var option:Option = new Option(this, 'scriptUpdateRate', INT, [0, 2000, 'TPS']);
-		addOption(option);
-
-		var option:Option = new Option(this, 'scriptUpdateFrameLimit', BOOL);
-		addOption(option);
-
 		#if !ios
 		var option:Option = new Option(this, 'drawFramerate', INT, [24, 2000, 'FPS']);
 		addOption(option);
@@ -128,6 +122,10 @@ class GraphicsGroup extends OptionCata
 
 		var option:Option = new Option(this, 'fpsDisplayMode', STRING, ['TPS', 'FPS']);
 		option.onChange = () -> changeWatermark();
+		addOption(option);
+
+		var option:Option = new Option(this, 'fpsRefreshInterval', INT,
+			[ClientPrefs.MIN_FPS_REFRESH_INTERVAL_MS, ClientPrefs.MAX_FPS_REFRESH_INTERVAL_MS, 'ms']);
 		addOption(option);
 
 		/////--Watermark--\\\\\

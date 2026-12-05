@@ -55,6 +55,8 @@ function Install-DependencyPatch([string]$root, [string]$patchName, [string]$mar
 
 Push-Location $workspace
 try {
+    $iris = Find-DependencyRoot 'hscript-iris-improved' 'src/crowplexus/hscript/Interp.hx'
+    Install-DependencyPatch $iris 'hscript-iris-qualified-type-paths.patch' ''
     if ('CairoGC' -in $Component) {
         $lime = Find-DependencyRoot 'lime' 'project/Build.xml'
         Install-DependencyPatch $lime 'lime-cairo-handle-registry.patch' ''
@@ -86,18 +88,11 @@ try {
         $runtime = Find-DependencyRoot 'hxcpp' 'src/hx/gc/Immix.cpp'
         $revision = & git -C $runtime rev-parse HEAD
         if ($LASTEXITCODE -ne 0) { throw "Could not identify the selected hxcpp checkout: $runtime" }
-        if ($revision -eq 'c3494237281cb5fd81042da9a312bc3ee2160371') {
-            & git -C $runtime diff --quiet HEAD -- src/hx/gc/Immix.cpp include/hx/GC.h toolchain/common-defines.xml
-            if ($LASTEXITCODE -ne 0) { throw "Integrated Immix sources differ from the pinned hxcpp revision in $runtime" }
-            Write-Output "Verified integrated NovaFlare Immix patches in $runtime"
-        } else {
-            $supportedRevisions = @(
-                '3f50506ae47aa801fd7e8ef7636ea2dd80b73254'
-                'ac2af3cdc20ce3173b26a56d845a264b0a372ac3'
-            )
-            if ($revision -notin $supportedRevisions) {
-                throw "The Immix patches require the pinned NovaFlare hxcpp checkout. Run hmm install. Found: $revision"
-            }
+        $legacyRevisions = @(
+            '3f50506ae47aa801fd7e8ef7636ea2dd80b73254'
+            'ac2af3cdc20ce3173b26a56d845a264b0a372ac3'
+        )
+        if ($revision -in $legacyRevisions) {
             if ('GenerationalGC' -in $Component) {
                 Install-DependencyPatch $runtime 'hxcpp-immix-generational-preference.patch' ''
             }
@@ -107,6 +102,21 @@ try {
             if ('ImmixMark' -in $Component) {
                 Install-DependencyPatch $runtime 'hxcpp-immix-mark.patch' ''
             }
+        } else {
+            $integrationBase = 'c3494237281cb5fd81042da9a312bc3ee2160371'
+            & git -C $runtime merge-base --is-ancestor $integrationBase $revision
+            if ($LASTEXITCODE -ne 0) {
+                throw "The selected hxcpp checkout does not include the NovaFlare Immix integration: $revision"
+            }
+            $immix = Join-Path $runtime 'src/hx/gc/Immix.cpp'
+            foreach ($feature in 'void __hxcpp_novaflare_configure_generational_gc(', 'allocationStartIndex(', 'MarkArrayObject(') {
+                if (-not (Select-String -LiteralPath $immix -SimpleMatch $feature -Quiet)) {
+                    throw "The selected hxcpp checkout is missing the integrated Immix feature $feature"
+                }
+            }
+            & git -C $runtime diff --quiet HEAD -- src/hx/gc/Immix.cpp include/hx/GC.h toolchain/common-defines.xml
+            if ($LASTEXITCODE -ne 0) { throw "Integrated Immix sources differ from the selected hxcpp revision in $runtime" }
+            Write-Output "Verified integrated NovaFlare Immix patches in $runtime"
         }
         $Component = @($Component | Where-Object { $_ -notin $immixComponents })
         if ($Component.Count -eq 0) { return }
@@ -129,7 +139,9 @@ try {
     $androidDeadlinePhasePatch = 'lime-android-deadline-phase.patch'
     $androidRenderRetryPatch = 'lime-android-render-retry.patch'
     $renderRetryWaitPatch = 'lime-vsync-render-retry-wait.patch'
-    $renderRetryWaitInstalled = Test-DependencyPatch $lime $renderRetryWaitPatch
+    $coupledRenderRetryPatch = 'lime-vsync-coupled-retry.patch'
+    $coupledRenderRetryInstalled = Test-DependencyPatch $lime $coupledRenderRetryPatch
+    $renderRetryWaitInstalled = $coupledRenderRetryInstalled -or (Test-DependencyPatch $lime $renderRetryWaitPatch)
     $androidRenderRetryInstalled = $renderRetryWaitInstalled -or (Test-DependencyPatch $lime $androidRenderRetryPatch)
     $backpressureInstalled = $androidRenderRetryInstalled -or (Test-DependencyPatch $lime $androidRenderPacingPatch) -or (Test-DependencyPatch $lime $backpressurePatch)
     $cadenceInstalled = $backpressureInstalled -or (Test-DependencyPatch $lime $cadencePatch)
@@ -197,7 +209,8 @@ try {
         if (!$androidRenderRetryInstalled) { Install-DependencyPatch $lime $androidRenderPacingPatch '' }
         Install-DependencyPatch $lime $androidDeadlinePhasePatch ''
         if (!$renderRetryWaitInstalled) { Install-DependencyPatch $lime $androidRenderRetryPatch '' }
-        Install-DependencyPatch $lime $renderRetryWaitPatch ''
+        if (!$coupledRenderRetryInstalled) { Install-DependencyPatch $lime $renderRetryWaitPatch '' }
+        Install-DependencyPatch $lime $coupledRenderRetryPatch ''
         $threadedMeshPatch = 'lime-threaded-mesh-upload.patch'
         $threadedShaderPatch = 'lime-threaded-shader-inputs.patch'
         $limeShaderTicketPatch = 'lime-shader-param-ticket-reuse.patch'
@@ -216,6 +229,7 @@ try {
         if (!$limeCompactQuadInstalled) { Install-DependencyPatch $lime $limeShaderTicketPatch '' }
         if (!$limeProjectionInstalled) { Install-DependencyPatch $lime $limeCompactQuadPatch '' }
         Install-DependencyPatch $lime $limeProjectionPatch ''
+        Install-DependencyPatch $lime 'lime-shader-binding-locations.patch' ''
         $openfl = Find-DependencyRoot 'openfl' 'src/openfl/display3D/textures/TextureBase.hx'
         Install-DependencyPatch $openfl 'openfl-queued-texture-upload.patch' ''
         $threadedQuadPatch = 'openfl-threaded-quad-upload.patch'
@@ -247,6 +261,18 @@ try {
         Install-DependencyPatch $flixel 'flixel-render-cadence.patch' ''
         Install-DependencyPatch $flixel 'flixel-compact-quad-shader-attributes.patch' ''
         Install-DependencyPatch $flixel 'flixel-color-matrix-filter-cache.patch' ''
+        $textureReservePatch = 'lime-texture-name-reserve.patch'
+        $idleRefillPatch = 'lime-idle-name-refill.patch'
+        $driverTimingPatch = 'lime-driver-command-timing.patch'
+        $driverTimingInstalled = Test-DependencyPatch $lime $driverTimingPatch
+        if (!$driverTimingInstalled) { Install-DependencyPatch $lime 'lime-frame-gpu-usage.patch' '' }
+        $idleRefillInstalled = $driverTimingInstalled -or (Test-DependencyPatch $lime $idleRefillPatch)
+        $textureReserveInstalled = $idleRefillInstalled -or (Test-DependencyPatch $lime $textureReservePatch)
+        if (!$textureReserveInstalled) { Install-DependencyPatch $lime 'lime-buffer-name-reserve.patch' '' }
+        if (!$idleRefillInstalled) { Install-DependencyPatch $lime $textureReservePatch '' }
+        if (!$driverTimingInstalled) { Install-DependencyPatch $lime $idleRefillPatch '' }
+        Install-DependencyPatch $lime $driverTimingPatch ''
+        Install-DependencyPatch $openfl 'openfl-stage-frame-dispatch.patch' ''
     }
 }
 finally {

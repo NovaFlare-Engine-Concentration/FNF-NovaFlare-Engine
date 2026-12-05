@@ -6,12 +6,13 @@ imageCompressionRatio => 原图边长乘比例，受设备限制。
 
 FPScounter => 数据显示
 
-showFPS => 显示当前帧数
+showFPS => 显示帧数
 showExtra => 显示更多性能数值
 rainbowFPS => 字体颜色跟随帧数进行变化
 memoryType => 运存展示数据类型
 fpsScale => FPS大小
 fpsDisplayMode => 切换性能计数器显示 TPS 或 FPS
+fpsRefreshInterval => 数值刷新，默认 100 ms
 
 
 Watermark => 水印设置

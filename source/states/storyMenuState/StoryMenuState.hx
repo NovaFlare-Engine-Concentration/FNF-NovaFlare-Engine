@@ -49,6 +49,7 @@ class StoryMenuState extends MusicBeatState
 
 	override function create()
 	{
+		Paths.clearSongAudioCache();
 		Paths.clearStoredMemory();
 		Paths.clearUnusedMemory();
 

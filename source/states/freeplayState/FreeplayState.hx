@@ -151,6 +151,7 @@ class FreeplayState extends MusicBeatState
 
 	override function create()
 	{
+		Paths.clearSongAudioCache();
 		super.create();
 
 		Song.forceEngineVersion = null;
@@ -479,6 +480,18 @@ class FreeplayState extends MusicBeatState
 		searchCountText.visible = true;
 		searchCountText.text = Language.getPhrase('chartsFound', '{1} charts', [songGroup.length]);
 		add(searchCountText);
+
+		final jumpX = searchButton.x - 45;
+		final jumpY = searchCountText.y + searchCountText.height + 9;
+		final jumpSpacing = JumpButton.HEIGHT + 10;
+		final jumpOffsetX = Math.tan(JumpButton.SKEW * Math.PI / 180) * jumpSpacing;
+		final jumpUp = new JumpButton(jumpX, jumpY, true, this);
+		final jumpDown = new JumpButton(jumpX + jumpOffsetX, jumpY + jumpSpacing, false, this);
+		for (button in [jumpUp, jumpDown])
+		{
+			button.cameras = [camAfter];
+			add(button);
+		}
 
 		//////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1417,6 +1430,12 @@ class FreeplayState extends MusicBeatState
 			replaySortText.text = label;
 	}
 
+	@:allow(states.freeplayState.objects.select.JumpButton)
+	function canJumpSongs():Bool
+	{
+		return !stopAll && subState == null && SongRect.openRect != null && getVisibleSongCount() > 1;
+	}
+
 	function getVisibleSongCount():Int
 	{
 		return isSearchActive ? searchMatches.length : songGroup.length;
@@ -1454,8 +1473,16 @@ class FreeplayState extends MusicBeatState
 
 	public function jumpSongs(up:Bool):Void
 	{
-		if (songGroup != null && songGroup.length > 0)
-			changeSelection(up ? -10 : 10);
+		if (!canJumpSongs()) return;
+
+		if (curDifficulty >= 0)
+		{
+			curDifficulty = -1;
+			SongRect.openRect.diffFouceUpdate();
+		}
+		holdTime = 0;
+		final distance = getVisibleSongCount() > 10 ? 10 : 1;
+		changeSelection(up ? -distance : distance);
 	}
 
 	public function changeSelection(change:Int = 0, playSound:Bool = true)

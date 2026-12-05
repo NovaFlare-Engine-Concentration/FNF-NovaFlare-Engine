@@ -81,27 +81,44 @@ class Paths
 			}
 		}
 
-		// clear all sounds that are cached
-		for (key in Cache.currentTrackedSounds.keys())
-		{
-			if (key == null) continue;
-			var shouldClear = !Cache.isLocalAsset(key) && !Cache.dumpExclusions.contains(key);
-			if (shouldClear)
-			{
-				// OpenFL 声音缓存清理：不同版本 API 行为通常安全，这里保守地包一层存在性/空值保护
-				if (Assets.cache != null)
-					Assets.cache.clear(key);
-				// 只有当 map 中仍存在该 key 时再移除，避免竞态
-				if (Cache.currentTrackedSounds.exists(key))
-					Cache.currentTrackedSounds.remove(key);
-			}
-		}
+		soundMutex.acquire();
+		final unusedSounds = [for (key in Cache.currentTrackedSounds.keys())
+			if (key != null && !Cache.isLocalAsset(key) && !Cache.dumpExclusions.contains(key)) key];
+		for (key in unusedSounds)
+			removeCachedSound(key);
+		soundMutex.release();
 
 		// flags everything to be cleared out next unused memory clear
 		Cache.resetLocalAssets();
 		Cache.currentTrackedFrames = [];
 		Cache.currentTrackedAnims = [];
 		#if !html5 openfl.Assets.cache.clear("songs"); #end
+	}
+
+	public static function clearSongAudioCache():Void
+	{
+		soundMutex.acquire();
+		final songKeys = [for (key in songSoundIds.keys()) if (!Cache.dumpExclusions.contains(key)) key];
+		for (key in songKeys)
+		{
+			removeCachedSound(key);
+			Cache.untrackLocalAsset(key);
+		}
+		soundMutex.release();
+	}
+
+	static function removeCachedSound(key:String):Void
+	{
+		final assetId = songSoundIds.get(key);
+		if (Assets.cache != null)
+		{
+			if (assetId != null)
+				Assets.cache.removeSound(assetId);
+			else
+				Assets.cache.clear(key);
+		}
+		Cache.currentTrackedSounds.remove(key);
+		songSoundIds.remove(key);
 	}
 
 	/// haya I love you for the base cache dump I took to the max
@@ -767,6 +784,15 @@ class Paths
 
 	
 	static var soundMutex:Mutex = new Mutex();
+	static var songSoundIds:Map<String, String> = [];
+
+	static function trackSongSound(key:String, assetId:String):Void
+	{
+		soundMutex.acquire();
+		if (Cache.currentTrackedSounds.exists(key))
+			songSoundIds.set(key, assetId);
+		soundMutex.release();
+	}
 	public static function returnSound(path:Null<String>, key:String, ?library:String, ?threadLoad:Bool = false, ?extraLoad:Bool = false)
 	{
 		#if MODS_ALLOWED
@@ -775,8 +801,6 @@ class Paths
 			modLibPath = '$library/';
 		if (path != null)
 			modLibPath += '$path/';
-
-		var thread:Bool = threadLoad;
 
 		var file:String = '';
 		
@@ -790,10 +814,12 @@ class Paths
 			if (!Cache.currentTrackedSounds.exists(file))
 			{
 				var sound = Sound.fromFile(file);
-				if (thread) soundMutex.acquire();
+				if (threadLoad) soundMutex.acquire();
 				Cache.currentTrackedSounds.set(file, sound);
-				if (thread) soundMutex.release();
+				if (threadLoad) soundMutex.release();
 			}
+			if (library == 'songs')
+				trackSongSound(file, file);
 			// currentTrackedSounds is keyed by the resolved mod file path. Track
 			// that same key so clearStoredMemory() does not evict and decode the
 			// song again on every state restart.
@@ -806,21 +832,20 @@ class Paths
 		var gottenPath:String = '$key.$SOUND_EXT';
 		if (path != null)
 			gottenPath = '$path/$gottenPath';
-		gottenPath = getPath(gottenPath, SOUND, library);
-		gottenPath = gottenPath.substring(gottenPath.indexOf(':') + 1, gottenPath.length);
-		// trace(gottenPath);
-
+		final assetPath = getPath(gottenPath, SOUND, library);
+		gottenPath = assetPath.substring(assetPath.indexOf(':') + 1);
+		final retKey = path == 'songs' ? 'songs:$assetPath' : assetPath;
 		if (!Cache.currentTrackedSounds.exists(gottenPath))
 		{
-			var retKey:String = (path != null) ? '$path/$key' : key;
-			retKey = ((path == 'songs') ? 'songs:' : '') + getPath('$retKey.$SOUND_EXT', SOUND, library);
 			if (Assets.exists(retKey, SOUND)) {
 				var sound:Sound = Assets.getSound(retKey);
-				if (thread) soundMutex.acquire();
+				if (threadLoad) soundMutex.acquire();
 				Cache.currentTrackedSounds.set(gottenPath, sound);
-				if (thread) soundMutex.release();
+				if (threadLoad) soundMutex.release();
 			}
 		}
+		if (library == 'songs')
+			trackSongSound(gottenPath, retKey);
 		Cache.trackLocalAsset(gottenPath);
 		return Cache.currentTrackedSounds.get(gottenPath);
 	}

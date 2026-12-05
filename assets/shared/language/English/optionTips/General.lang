@@ -1,15 +1,13 @@
 General => General
 
 framerate => Limits game updates per second.
-scriptUpdateFrameLimit => Off follows game updates. On follows actual drawn frames.
-scriptUpdateRate => 0 follows the selected update mode. Higher values cap script updates per second.
 drawFramerate => Applies with independent rendering.
 language => Change engine language
 lockRender => When off, drawing follows updates.
 renderThread => Separating the rendering thread improves frame rates
 vsync => Synchronizes rendering with the display refresh.
 generationalGC => Applies at the next launch.
-androidPerformanceHints => Report frame timing to Android.
+androidPerformanceHints => Helps Android adjust CPU scheduling.
 lowQuality => Turn off some object on stages
 resolution => The resolution of the game graphics
 colorblindMode => Colorblind filter more playable for colorblind people

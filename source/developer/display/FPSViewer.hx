@@ -15,6 +15,9 @@ import openfl.events.Event;
 
 class FPSViewer extends Sprite
 {
+	static inline final GRAPH_INTERVAL_MS = 100;
+	var lastGraphStamp:Float = -1;
+
 	public function new(x:Float = 10, y:Float = 10)
 	{
 		super();
@@ -43,7 +46,7 @@ class FPSViewer extends Sprite
 		addChild(extraShow);
 		extraShow.update();
 
-		extraShow.alpha = 0;
+		extraShow.visible = false;
 		extraShow.graphMonitor.setRenderingEnabled(false);
 
 		addEventListener(Event.ENTER_UPDATE, update);
@@ -57,12 +60,12 @@ class FPSViewer extends Sprite
 	{
 		// Count the event that actually advances Flixel. Native scheduler wakeups
 		// which never reach Stage are deliberately excluded.
-		DataCalc.update();
+		DataCalc.update(visible);
 
 		// Hit-testing allocates a transformed Point and walks the display matrix.
 		// Only do it for the single update that actually contains a click instead
 		// of doing that work at the full (up to 2000 Hz) update rate.
-		if (canPress && FlxG.mouse.justPressed && isPointInFPSCounter())
+		if (visible && canPress && FlxG.mouse.justPressed && isPointInFPSCounter())
 		{
 			var now:Float = haxe.Timer.stamp();
 			// ENTER_UPDATE can be dispatched more than once while Flixel still
@@ -76,19 +79,27 @@ class FPSViewer extends Sprite
 			}
 		}
 
-		// Restore the original lightweight counter cadence. Updating a TextField
-		// on every 2000 Hz update event invalidates the whole Stage and turns the
-		// counter itself into the dominant render workload.
-		if (DataCalc.updateMember != 0)
-			return;
+		if (!visible) return;
+		if (DataCalc.updateMember == 0)
+		{
+			if (isHiding)
+				fpsShow.update();
+			else
+				extraShow.update();
 
-		if (isHiding)
-			fpsShow.update();
-		else
-			extraShow.update();
+			this.x = 10 - FlxG.game.x;
+			this.y = 10 - FlxG.game.y;
+		}
+		updateGraph();
+	}
 
-		this.x = 10 - FlxG.game.x;
-		this.y = 10 - FlxG.game.y;
+	function updateGraph():Void
+	{
+		if (isHiding || !extraShow.graphMonitor.visible) return;
+		final now = Lib.getTimer();
+		if (lastGraphStamp >= 0 && now >= lastGraphStamp && now - lastGraphStamp < GRAPH_INTERVAL_MS) return;
+		lastGraphStamp = now;
+		extraShow.graphMonitor.update();
 	}
 
 	private function draw(e:Event)
@@ -99,20 +110,20 @@ class FPSViewer extends Sprite
 
 	function hide():Void
 	{
+		lastGraphStamp = -1;
 		if (isHiding)
 		{
-			extraShow.alpha = 0;
+			extraShow.visible = false;
 			extraShow.graphMonitor.setInputEnabled(false);
 			extraShow.graphMonitor.setRenderingEnabled(false);
-			fpsShow.alpha = 1;
+			fpsShow.visible = true;
 		}
 		else
 		{
-			extraShow.alpha = 1;
-			extraShow.graphMonitor.setRenderingEnabled(true);
+			extraShow.visible = true;
 			extraShow.graphMonitor.setInputEnabled(true);
 			extraShow.update();
-			fpsShow.alpha = 0;
+			fpsShow.visible = false;
 		}
 	}
 

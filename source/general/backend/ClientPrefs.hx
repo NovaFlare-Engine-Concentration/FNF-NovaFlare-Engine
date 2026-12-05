@@ -24,12 +24,10 @@ import general.shaders.MobileShaderConverter;
 
 	// General
 	public var framerate:Int = 1000;
-	public var scriptUpdateRate:Int = 0;
-	public var scriptUpdateFrameLimit:Bool = false;
 	public var drawFramerate:Int = 1000;
 	public var lockRender:Bool = true;
 	public var renderThread:Bool = true;
-	public var vsync:Bool = true;
+	public var vsync:Bool = false;
 	public var resolution:String = 'Native';
 	public var colorblindMode:String = 'None';
 	public var lowQuality:Bool = false;
@@ -44,7 +42,7 @@ import general.shaders.MobileShaderConverter;
 	public var gcFreeZone:Bool = true;
 	public var generationalGC:Bool = false;
 	#if android
-	public var androidPerformanceHints:Bool = false;
+	public var androidPerformanceHints:Bool = true;
 	#end
 	#if mobile
 	public var autoOrientation:Bool = false;
@@ -172,6 +170,7 @@ import general.shaders.MobileShaderConverter;
 	public var showFPS:Bool = true;
 	public var rainbowFPS:Bool = true;
 	public var fpsDisplayMode:String = 'TPS';
+	public var fpsRefreshInterval:Int = ClientPrefs.MIN_FPS_REFRESH_INTERVAL_MS;
 	public var memoryType:String = 'Usage';
 	public var fpsScale:Float = 1;
 	public var watermarkScale:Float = 1;
@@ -235,6 +234,9 @@ import general.shaders.MobileShaderConverter;
 
 class ClientPrefs
 {
+	public static inline final MIN_FPS_REFRESH_INTERVAL_MS = 100;
+	public static inline final MAX_FPS_REFRESH_INTERVAL_MS = 2000;
+
 	public static var data:SaveVariables = {};
 	public static var defaultData:SaveVariables = {};
 	public static var modsData:Map<String, Map<String, Dynamic>>= [];
@@ -627,16 +629,24 @@ class ClientPrefs
 		}
 		else
 		{
+			final savedRefreshInterval:Dynamic = Reflect.field(FlxG.save.data, 'fpsRefreshInterval');
+			data.fpsRefreshInterval = Std.isOfType(savedRefreshInterval, Int)
+				&& savedRefreshInterval >= MIN_FPS_REFRESH_INTERVAL_MS && savedRefreshInterval <= MAX_FPS_REFRESH_INTERVAL_MS
+				? savedRefreshInterval : defaultData.fpsRefreshInterval;
+
 			for (key in Reflect.fields(data))
 				if (key != 'gameplaySettings' && 
 					key != 'arrowRGB' &&
 					key != 'arrowRGBPixel' &&
+					key != 'fpsRefreshInterval' &&
 					// Keep the compiled migration target. Loading the saved marker
 					// here makes the later comparison oldVersion < targetVersion
 					// compare the old value with itself and silently skip migration.
 					key != 'performanceDefaultsVersion' && Reflect.hasField(FlxG.save.data, key))
 				{
 					var savedValue:Dynamic = Reflect.field(FlxG.save.data, key);
+					if ((key == 'vsync' || key == 'androidPerformanceHints') && !Std.isOfType(savedValue, Bool))
+						continue;
 					#if (cpp && NOVAFLARE_GC_GENERATIONAL_PREFERENCE && !hxcpp_zgc)
 					if (key == 'generationalGC') savedValue = generationalGCAtStartup;
 					#end

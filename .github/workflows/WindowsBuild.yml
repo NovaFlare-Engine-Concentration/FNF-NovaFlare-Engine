@@ -7,6 +7,9 @@ on:
       release_commit:
         type: string
         required: false
+      use_release_dependencies:
+        type: boolean
+        default: false
 
 jobs:
   Windows:
@@ -23,6 +26,12 @@ jobs:
         with:
           ref: ${{ inputs.release_commit }}
 
+      - name: Prepare frozen Haxe dependencies
+        uses: ./.github/actions/hmm-dependencies
+        with:
+          artifact-name: hmm-windows
+          use-release-dependencies: ${{ inputs.use_release_dependencies }}
+
       - name: Setup Haxe
         uses: krdlab/setup-haxe@master
         with:
@@ -38,6 +47,7 @@ jobs:
           haxelib setup C:\haxelib
           haxelib git hmm https://github.com/NovaFlare-Engine-haxelib/hmm-3.1.0 70aca779a9d374a6e6b83c18715a3991a147ca37 --skip-dependencies --quiet
           haxelib run hmm install
+          python tools/resolve-hmm.py verify --input hmm.json --repair
 
       - name: Repair native callback allocator handoff
         shell: pwsh

@@ -16,6 +16,9 @@ import sys.thread.Tls;
 
 #if (cpp && lime_cffi && (lime_opengl || lime_opengles) && !lime_webgl && !disable_cffi)
 import haxe.ds.WeakMap;
+#if novaflare_shader_binding_locations
+import lime._internal.backend.native.NativeCFFI;
+#end
 import lime.graphics.opengl.GL.GLObject;
 #end
 
@@ -239,6 +242,7 @@ class Shader
 	@:noCompletion private var __colorOffset:ShaderParameter<Float>;
 	@:noCompletion private var __context:Context3D;
 	@:noCompletion private var __data:ShaderData;
+	@:noCompletion private var __glBindingLocationsPending = false;
 	@:noCompletion private var __glFragmentSource:String;
 	@:noCompletion private var __glSourceDirty:Bool;
 	@:noCompletion private var __glVertexSource:String;
@@ -665,11 +669,15 @@ class Shader
 		{
 			__initGL();
 		}
+		else if (__glBindingLocationsPending && __context != null && program != null)
+		{
+			__refreshGLBindingLocations();
+		}
 	}
 
 	@:noCompletion private function __requiresInit():Bool
 	{
-		var result = __data == null || program == null || __glSourceDirty;
+		var result = __data == null || program == null || __glSourceDirty || __glBindingLocationsPending;
 		#if mobile
 		result = result || __glProgramDirty || __glTransformRevision != MobileShaderConverter.revision;
 		#end
@@ -775,24 +783,27 @@ class Shader
 	@:noCompletion private function __refreshGLBindingLocations():Void
 	{
 		glProgram = program.__glProgram;
+		__glBindingLocationsPending = false;
+		final getLocation = __createGLBindingLookup();
 		for (input in __inputBitmapData)
-			input.index = __getGLBindingLocation(__context, glProgram, input.name, input.__isUniform);
+			input.index = getLocation(input.name, input.__isUniform);
 
 		for (parameter in __paramBool)
-			parameter.index = __getGLBindingLocation(__context, glProgram, parameter.name, parameter.__isUniform);
+			parameter.index = getLocation(parameter.name, parameter.__isUniform);
 
 		for (parameter in __paramFloat)
-			parameter.index = __getGLBindingLocation(__context, glProgram, parameter.name, parameter.__isUniform);
+			parameter.index = getLocation(parameter.name, parameter.__isUniform);
 
 		for (parameter in __paramInt)
-			parameter.index = __getGLBindingLocation(__context, glProgram, parameter.name, parameter.__isUniform);
+			parameter.index = getLocation(parameter.name, parameter.__isUniform);
 	}
 
-	@:noCompletion private static function __getGLBindingLocation(context:Context3D, glProgram:GLProgram, name:String, uniform:Bool):Dynamic
+	@:noCompletion private function __createGLBindingLookup():(String, Bool) -> Dynamic
 	{
-		final gl = context.gl;
+		final gl = __context.gl;
+		final linkedProgram = glProgram;
 		#if (cpp && lime_cffi && (lime_opengl || lime_opengles) && !lime_webgl && !disable_cffi)
-		final key:GLObject = glProgram;
+		final key:GLObject = linkedProgram;
 		if (key != null)
 		{
 			var locations = __glBindingLocations.get(key);
@@ -801,19 +812,66 @@ class Shader
 				locations = {uniforms: [], attributes: []};
 				__glBindingLocations.set(key, locations);
 			}
-			final bindings = uniform ? locations.uniforms : locations.attributes;
-			final cached = bindings.get(name);
-			if (cached != null) return cached;
 
-			final index = uniform ? gl.getUniformLocation(glProgram, name) : gl.getAttribLocation(glProgram, name);
-			// Lime also returns -1 when the render thread cannot execute a query.
-			if (index >= 0) bindings.set(name, index);
-			return index;
+			#if novaflare_shader_binding_locations
+			final lookup = NativeCFFI.getShaderBindingLookup();
+			if (lookup != null)
+			{
+				__glBindingLocationsPending = !__cacheGLBindingLocations(lookup, @:privateAccess key.id, locations);
+				return (name, uniform) -> {
+					final index = (uniform ? locations.uniforms : locations.attributes).get(name);
+					return index == null ? -1 : index;
+				};
+			}
+
+			#end
+
+			return (name, uniform) -> {
+				final bindings = uniform ? locations.uniforms : locations.attributes;
+				final cached = bindings.get(name);
+				if (cached != null) return cached;
+				final index = uniform ? gl.getUniformLocation(linkedProgram, name) : gl.getAttribLocation(linkedProgram, name);
+				// A single lookup also returns -1 when the render thread is unavailable.
+				if (index >= 0) bindings.set(name, index);
+				return index;
+			};
 		}
 		#end
-		if (uniform) return gl.getUniformLocation(glProgram, name);
-		return gl.getAttribLocation(glProgram, name);
+		return function(name:String, uniform:Bool):Dynamic {
+			if (uniform) return gl.getUniformLocation(linkedProgram, name);
+			return gl.getAttribLocation(linkedProgram, name);
+		};
 	}
+
+	#if (cpp && lime_cffi && (lime_opengl || lime_opengles) && !lime_webgl && !disable_cffi && novaflare_shader_binding_locations)
+	private function __cacheGLBindingLocations(lookup:Dynamic, programID:Int, locations:ShaderBindingLocations):Bool
+	{
+		final uniforms:Array<String> = [];
+		final attributes:Array<String> = [];
+		function collect(name:String, uniform:Bool):Void
+		{
+			final bindings = uniform ? locations.uniforms : locations.attributes;
+			final names = uniform ? uniforms : attributes;
+			if (!bindings.exists(name) && names.indexOf(name) == -1) names.push(name);
+		}
+
+		for (input in __inputBitmapData) collect(input.name, input.__isUniform);
+		for (parameter in __paramBool) collect(parameter.name, parameter.__isUniform);
+		for (parameter in __paramFloat) collect(parameter.name, parameter.__isUniform);
+		for (parameter in __paramInt) collect(parameter.name, parameter.__isUniform);
+		if (uniforms.length == 0 && attributes.length == 0) return true;
+
+		// Lime returns null for a rejected worker submission and an empty result for an unlinked program.
+		final resolved:Array<Int> = lookup(programID, uniforms.concat(attributes), uniforms.length);
+		if (resolved == null) return false;
+		if (resolved.length == uniforms.length + attributes.length)
+		{
+			for (index in 0...uniforms.length) locations.uniforms.set(uniforms[index], resolved[index]);
+			for (index in 0...attributes.length) locations.attributes.set(attributes[index], resolved[uniforms.length + index]);
+		}
+		return true;
+	}
+	#end
 
 	#if cpp
 	private static final __uniformDeclarationPattern = new Tls<EReg>();
@@ -1038,6 +1096,7 @@ class Shader
 	{
 		if (program != null)
 		{
+			__retryGLBindingLocations();
 			__updateGL();
 		}
 	}
@@ -1046,8 +1105,16 @@ class Shader
 	{
 		if (program != null)
 		{
+			__retryGLBindingLocations();
 			__updateGLFromBuffer(shaderBuffer, bufferOffset);
 		}
+	}
+
+	private function __retryGLBindingLocations():Void
+	{
+		if (!__glBindingLocationsPending) return;
+		__refreshGLBindingLocations();
+		if (!__glBindingLocationsPending) __enableGL();
 	}
 
 	@:noCompletion private function __updateGL():Void

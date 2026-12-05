@@ -2,15 +2,13 @@ package mobile.input;
 
 #if (mobile && FLX_MOUSE)
 import haxe.ds.StringMap;
+import mobile.input.VirtualPointerLayout.VirtualPointerLayoutItem;
 import openfl.display.Shape;
 import openfl.display.Sprite;
 import openfl.geom.Rectangle;
-import openfl.text.Font;
 import openfl.text.TextField;
 import openfl.text.TextFormat;
 import openfl.text.TextFormatAlign;
-import openfl.utils.AssetType;
-import openfl.utils.Assets;
 
 /** Draws the overlay and maps touch coordinates independently of input dispatch. */
 class VirtualPointerPanel extends Sprite
@@ -20,13 +18,11 @@ class VirtualPointerPanel extends Sprite
     static inline final SUBTLE_TEXT = 0x383838;
 
     var controls:Array<PointerPanelControl> = [];
-    var controlsByAction:StringMap<PointerPanelControl> = new StringMap();
+    var controlsByAction:StringMap<Array<PointerPanelControl>> = new StringMap();
     var bounds:Rectangle = new Rectangle();
     var slider:Shape;
     var sliderTrack:Rectangle;
     var sensitivity:Float = 0.5;
-    var labelFont:Null<String>;
-    var triedLabelFont:Bool = false;
 
     public function new()
     {
@@ -35,7 +31,7 @@ class VirtualPointerPanel extends Sprite
         mouseChildren = false;
     }
 
-    public function layout(stageWidth:Float, stageHeight:Float, keyboardVisible:Bool, sensitivity:Float):Void
+    public function layout(stageWidth:Float, stageHeight:Float, keyboardVisible:Bool, settings:VirtualPointerLayout):Void
     {
         removeChildren();
         graphics.clear();
@@ -43,42 +39,105 @@ class VirtualPointerPanel extends Sprite
         controlsByAction = new StringMap();
         slider = null;
         sliderTrack = null;
-        this.sensitivity = clamp(sensitivity, 0, 1);
+        sensitivity = clamp(settings.sensitivity, 0, 1);
 
+        final metrics = measure(stageWidth, stageHeight, keyboardVisible);
+        scaleX = scaleY = metrics.scale;
+        final panel = metrics.panel;
+        bounds.copyFrom(panel);
+        final viewport = new Rectangle(0, 0, stageWidth, stageHeight);
+        final toolbarStage = scaleRect(panel, metrics.scale);
+
+        for (item in settings.controls)
+        {
+            final name = actionLabel(item.action);
+            if (!item.visible || name == null) continue;
+            final area = scaleRect(controlBounds(item, viewport, toolbarStage), 1 / metrics.scale);
+            addButton(item.action, name, area, {size: Math.min(18, area.height * 0.43), alpha: item.alpha});
+        }
+
+        final toolbar = new Shape();
+        toolbar.graphics.beginFill(0x383838, 0.84);
+        toolbar.graphics.drawRoundRect(panel.x, panel.y, panel.width, panel.height, 12);
+        toolbar.graphics.endFill();
+        addChild(toolbar);
+        final row = new Rectangle(panel.x + metrics.padding, panel.y + metrics.padding, metrics.innerWidth, metrics.rowHeight);
+        drawToolbar(row, metrics.gap, keyboardVisible, metrics.oneRow);
+        if (keyboardVisible)
+            drawKeyboard(new Rectangle(row.x, row.y + metrics.rowsHeight + metrics.gap, metrics.innerWidth, metrics.keyboardHeight), metrics.gap);
+    }
+
+    static function measure(stageWidth:Float, stageHeight:Float, keyboardVisible:Bool):PointerPanelMetrics
+    {
         final displayScale = Math.max(1, Math.min(stageWidth, stageHeight) / REFERENCE_SHORT_EDGE);
-        scaleX = scaleY = displayScale;
         final viewportWidth = stageWidth / displayScale;
         final viewportHeight = stageHeight / displayScale;
         final margin = clamp(Math.min(viewportWidth, viewportHeight) * 0.025, 5, 18);
         final padding = clamp(viewportWidth * 0.013, 5, 8);
         final panelWidth = Math.max(1, Math.min(viewportWidth - margin * 2, keyboardVisible ? 1056 : 760));
         final innerWidth = Math.max(1, panelWidth - padding * 2);
-        final rowWidth = Math.min(innerWidth, 744);
-        final oneRow = rowWidth >= 680;
+        final oneRow = innerWidth >= 580;
         final rowHeight = clamp(viewportHeight * 0.064, 30, 40);
         final gap = Math.max(4, padding * 0.75);
         final keyboardHeight = keyboardVisible ? clamp(viewportHeight * 0.325, 76, 239) : 0;
-        final rowsBottom = padding + rowHeight + (oneRow ? 0 : rowHeight + gap);
-        final panelHeight = rowsBottom + (keyboardVisible ? gap + keyboardHeight : 0) + padding;
-        x = (stageWidth - panelWidth * displayScale) * 0.5;
-        y = Math.max(0, stageHeight - (panelHeight + margin) * displayScale);
-        bounds.setTo(0, 0, panelWidth, panelHeight);
+        final rowsHeight = rowHeight * (oneRow ? 1 : 2) + (oneRow ? 0 : gap);
+        final panelHeight = padding * 2 + rowsHeight + (keyboardVisible ? gap + keyboardHeight : 0);
+        final panelX = (viewportWidth - panelWidth) * 0.5;
+        final panelY = Math.max(0, viewportHeight - panelHeight - margin);
+        return {
+            scale: displayScale, panel: new Rectangle(panelX, panelY, panelWidth, panelHeight), padding: padding,
+            innerWidth: innerWidth, oneRow: oneRow, rowHeight: rowHeight, gap: gap, rowsHeight: rowsHeight, keyboardHeight: keyboardHeight
+        };
+    }
 
-        graphics.beginFill(0x383838, 0.84);
-        graphics.drawRoundRect(0, 0, panelWidth, panelHeight, 12);
-        graphics.endFill();
-        drawControls(new Rectangle((panelWidth - rowWidth) * 0.5, padding, rowWidth, rowHeight), gap, keyboardVisible, oneRow);
-        if (keyboardVisible) drawKeyboard(new Rectangle(padding, rowsBottom + gap, innerWidth, keyboardHeight), gap);
+    public static function toolbarBounds(stageWidth:Float, stageHeight:Float, keyboardVisible:Bool = false):Rectangle
+    {
+        final metrics = measure(stageWidth, stageHeight, keyboardVisible);
+        return scaleRect(metrics.panel, metrics.scale);
+    }
+
+    public static function controlBounds(item:VirtualPointerLayoutItem, viewport:Rectangle, toolbar:Rectangle, ?area:Rectangle):Rectangle
+    {
+        if (area == null) area = new Rectangle();
+        area.setTo(viewport.x + item.x * viewport.width, viewport.y + item.y * viewport.height,
+            item.width * viewport.width, item.height * viewport.height);
+        if (area.intersects(toolbar))
+        {
+            final gap = Math.max(2, Math.min(viewport.width, viewport.height) * 0.008);
+            area.y = Math.max(viewport.y, toolbar.y - area.height - gap);
+        }
+        return area;
+    }
+
+    static function scaleRect(rect:Rectangle, scale:Float):Rectangle
+        return new Rectangle(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
+
+    public static function actionLabel(action:String):Null<String>
+    {
+        return switch (action)
+        {
+            case "left": "LMB";
+            case "right": "RMB";
+            case "wheel": "Wheel";
+            case "back": "Back";
+            case "copy": "Copy";
+            case "paste": "Paste";
+            case "key:up": "Up";
+            case "key:down": "Down";
+            case "key:left": "Left";
+            case "key:right": "Right";
+            default: VirtualPointerKeyboard.find(action)?.label;
+        }
     }
 
     public function actionAt(stageX:Float, stageY:Float):Null<String>
     {
         final localX = toLocalX(stageX);
         final localY = (stageY - y) / scaleY;
-        if (!bounds.contains(localX, localY)) return null;
-        for (control in controls)
-            if (control.bounds.contains(localX, localY)) return control.action;
-        return "idle";
+        var index = controls.length;
+        while (index-- > 0)
+            if (controls[index].bounds.contains(localX, localY)) return controls[index].action;
+        return bounds.contains(localX, localY) ? "idle" : null;
     }
 
     public function sensitivityAt(stageX:Float):Float
@@ -98,62 +157,36 @@ class VirtualPointerPanel extends Sprite
 
     public function setPressed(action:String, active:Bool):Void
     {
-        final control = controlsByAction.get(action);
-        if (control == null || control.pressed == active) return;
-        control.pressed = active;
-        drawButtonSkin(control);
-    }
-
-    function drawControls(area:Rectangle, gap:Float, keyboardVisible:Bool, oneRow:Bool):Void
-    {
-        final actionsWidth = Math.min(keyboardVisible ? 182 : 134, area.width * 0.54);
-        final utilitiesWidth = Math.min(166, area.width - actionsWidth - gap);
-        final actionsX = area.right - actionsWidth;
-        drawUtilities(new Rectangle(area.x, area.y, utilitiesWidth, area.height), gap);
-        drawKeyboardActions(new Rectangle(actionsX, area.y, actionsWidth, area.height), gap, keyboardVisible);
-        if (oneRow)
+        final group = controlsByAction.get(action);
+        if (group == null) return;
+        for (control in group)
         {
-            final mouseX = area.x + utilitiesWidth + gap;
-            drawMouseControls(new Rectangle(mouseX, area.y, actionsX - mouseX - gap, area.height), gap);
-            return;
+            if (control.pressed == active) continue;
+            control.pressed = active;
+            drawButtonSkin(control);
         }
-        drawMouseControls(new Rectangle(area.x, area.bottom + gap, area.width, area.height), gap);
     }
 
-    function drawUtilities(area:Rectangle, gap:Float):Void
+    function drawToolbar(area:Rectangle, gap:Float, keyboardVisible:Bool, oneRow:Bool):Void
     {
-        final width = Math.max(1, (area.width - gap * 2) / 3);
+        final buttons = [
+            {action: "back", label: "Back"},
+            {action: "copy", label: "Copy"},
+            {action: "paste", label: "Paste"},
+            {action: "layout", label: "Layout"},
+            {action: "keyboard", label: keyboardVisible ? "Hide keys" : "Keyboard"},
+            {action: "close", label: "Close"}
+        ];
+        if (keyboardVisible) buttons.insert(buttons.length - 1, {action: "ime", label: "IME"});
+        final sliderWidth = Math.min(164, oneRow ? area.width * 0.26 : area.width);
+        final buttonSpace = oneRow ? area.width - sliderWidth - gap : area.width;
+        final width = Math.max(1, (buttonSpace - gap * (buttons.length - 1)) / buttons.length);
         final size = Math.min(16, area.height * 0.43);
-        addButton("back", "返回", new Rectangle(area.x, area.y, width, area.height), {size: size, fallback: "Back"});
-        addButton("copy", "复制", new Rectangle(area.x + width + gap, area.y, width, area.height), {size: size, fallback: "Copy"});
-        addButton("paste", "粘贴", new Rectangle(area.right - width, area.y, width, area.height), {size: size, fallback: "Paste"});
-    }
-
-    function drawKeyboardActions(area:Rectangle, gap:Float, keyboardVisible:Bool):Void
-    {
-        final closeWidth = Math.min(area.height, area.width * 0.28);
-        final keyActionsWidth = area.width - closeWidth - gap;
-        final imeWidth = keyboardVisible ? (keyActionsWidth - gap) * 0.40 : 0;
-        final keyboardX = keyboardVisible ? area.x + imeWidth + gap : area.x;
-        final keyboardWidth = keyboardVisible ? keyActionsWidth - imeWidth - gap : keyActionsWidth;
-        final size = Math.min(16, area.height * 0.43);
-        if (keyboardVisible)
-            addButton("ime", "输入法", new Rectangle(area.x, area.y, imeWidth, area.height), {size: size, fallback: "IME"});
-        addButton("keyboard", keyboardVisible ? "收起键盘" : "键盘", new Rectangle(keyboardX, area.y, keyboardWidth, area.height),
-            {size: size, fallback: keyboardVisible ? "Hide keys" : "Keyboard"});
-        addButton("close", "×", new Rectangle(area.right - closeWidth, area.y, closeWidth, area.height), {size: size * 1.27});
+        for (index => button in buttons)
+            addButton(button.action, button.label, new Rectangle(area.x + index * (width + gap), area.y, width, area.height), {size: size});
+        buildSlider(new Rectangle(area.right - sliderWidth, oneRow ? area.y : area.bottom + gap,
+            sliderWidth, area.height));
         setPressed("keyboard", keyboardVisible);
-    }
-
-    function drawMouseControls(area:Rectangle, gap:Float):Void
-    {
-        final sliderWidth = area.width * 0.40;
-        final buttonWidth = Math.max(1, (area.width - sliderWidth - gap * 3) / 3);
-        final size = Math.min(15, area.height * 0.38);
-        addButton("left", "左键", new Rectangle(area.x, area.y, buttonWidth, area.height), {size: size, fallback: "Left"});
-        addButton("right", "右键", new Rectangle(area.x + buttonWidth + gap, area.y, buttonWidth, area.height), {size: size, fallback: "Right"});
-        addButton("wheel", "滚轮", new Rectangle(area.x + (buttonWidth + gap) * 2, area.y, buttonWidth, area.height), {size: size, fallback: "Wheel"});
-        buildSlider(new Rectangle(area.right - sliderWidth, area.y, sliderWidth, area.height));
     }
 
     function buildSlider(area:Rectangle):Void
@@ -162,7 +195,7 @@ class VirtualPointerPanel extends Sprite
         drawButtonSkin(control);
         final font = Math.min(14, area.height * 0.38);
         final titleWidth = Math.min(66, area.width * 0.52);
-        addLabel(control.view, "灵敏度", new Rectangle(0, 0, titleWidth, area.height), {size: font, color: SUBTLE_TEXT, fallback: "Sensitivity"});
+        addLabel(control.view, "Sensitivity", new Rectangle(0, 0, titleWidth, area.height), {size: font, color: SUBTLE_TEXT});
         sliderTrack = new Rectangle(area.x + titleWidth + 1, area.y + area.height * 0.5 - 2,
             Math.max(1, area.width - titleWidth - 12), 4);
         slider = new Shape();
@@ -203,7 +236,7 @@ class VirtualPointerPanel extends Sprite
             {
                 final keyWidth = key.weight * unitWidth;
                 final size = Math.min(17, Math.min(rowHeight * 0.55, keyWidth / Math.max(1.4, key.label.length * 0.64)));
-                addButton(key.action, key.label, new Rectangle(keyX, rowY, keyWidth, rowHeight), {size: size});
+                addButton(key.action, actionLabel(key.action) ?? key.label, new Rectangle(keyX, rowY, keyWidth, rowHeight), {size: size});
                 keyX += keyWidth + spacing;
             }
             rowY += rowHeight + spacing;
@@ -212,22 +245,25 @@ class VirtualPointerPanel extends Sprite
 
     function addButton(action:String, label:String, area:Rectangle, style:PointerLabelStyle):Void
     {
-        final control = addControl(action, area);
+        final control = addControl(action, area, style.alpha ?? 1);
         drawButtonSkin(control);
         addLabel(control.view, label, new Rectangle(0, 0, area.width, area.height), style);
     }
 
-    function addControl(action:String, area:Rectangle):PointerPanelControl
+    function addControl(action:String, area:Rectangle, opacity:Float = 1):PointerPanelControl
     {
         final view = new Sprite();
         view.mouseEnabled = false;
         view.mouseChildren = false;
         view.x = area.x;
         view.y = area.y;
+        view.alpha = opacity;
         addChild(view);
         final control = {action: action, bounds: area, view: view, pressed: false};
         controls.push(control);
-        controlsByAction.set(action, control);
+        final group = controlsByAction.get(action);
+        if (group == null) controlsByAction.set(action, [control]);
+        else group.push(control);
         return control;
     }
 
@@ -243,20 +279,17 @@ class VirtualPointerPanel extends Sprite
 
     function addLabel(target:Sprite, label:String, area:Rectangle, style:PointerLabelStyle):Void
     {
-        final localizedFont = style.fallback == null ? null : getLabelFont();
-        final visibleLabel = localizedFont != null ? label : style.fallback ?? label;
         final text = new TextField();
         final fontSize = Std.int(Math.max(5, style.size));
-        final format = new TextFormat(localizedFont ?? "_sans", fontSize, style.color ?? TEXT, false, null, null, null, null,
+        final format = new TextFormat("_sans", fontSize, style.color ?? TEXT, false, null, null, null, null,
             TextFormatAlign.CENTER);
         text.defaultTextFormat = format;
-        text.embedFonts = localizedFont != null;
         text.selectable = false;
         text.mouseEnabled = false;
         text.width = Math.max(1, area.width);
         text.height = Math.max(1, area.height);
         text.x = area.x;
-        text.text = visibleLabel;
+        text.text = label;
         final availableWidth = text.width - 5;
         if (availableWidth > 0 && text.textWidth > availableWidth)
         {
@@ -267,23 +300,21 @@ class VirtualPointerPanel extends Sprite
         target.addChild(text);
     }
 
-    function getLabelFont():Null<String>
-    {
-        if (triedLabelFont) return labelFont;
-        triedLabelFont = true;
-        final asset = "assets/fonts/Lang-ZH.ttf";
-        // Origin can replace the default manifest. The packaged font still has a file path there.
-        final font = Assets.exists(asset, AssetType.FONT) ? Assets.getFont(asset) : Font.fromFile(asset);
-        if (font != null && font.fontName != null && font.fontName != "")
-        {
-            Font.registerFont(font);
-            labelFont = font.fontName;
-        }
-        return labelFont;
-    }
-
     static inline function clamp(value:Float, min:Float, max:Float):Float
         return Math.max(min, Math.min(max, value));
+}
+
+private typedef PointerPanelMetrics =
+{
+    final scale:Float;
+    final panel:Rectangle;
+    final padding:Float;
+    final innerWidth:Float;
+    final oneRow:Bool;
+    final rowHeight:Float;
+    final gap:Float;
+    final rowsHeight:Float;
+    final keyboardHeight:Float;
 }
 
 private typedef PointerPanelControl =
@@ -298,6 +329,6 @@ private typedef PointerLabelStyle =
 {
     final size:Float;
     @:optional final color:Int;
-    @:optional final fallback:String;
+    @:optional final alpha:Float;
 }
 #end

@@ -1,8 +1,6 @@
 General => 常规设置
 
 framerate => 更新上限
-scriptUpdateRate => 脚本帧率上限
-scriptUpdateFrameLimit => 脚本随绘制更新
 drawFramerate => 绘制上限
 language => 切换语言
 lockRender => 独立绘制

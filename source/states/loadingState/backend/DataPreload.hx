@@ -21,19 +21,28 @@ import crowplexus.hscript.Tools;
 
 using StringTools;
 
+private typedef EventInputKeys = StringMap<StringMap<StringMap<Bool>>>;
+
 class DataPreload
 {
 	static final scannedScripts = new StringMap<Bool>();
 	static final scannedCharacters = new StringMap<Bool>();
 	static var scriptEventInputs:Array<Array<String>> = [];
 
-	public static function startPrepare()
+	public static function startPrepare(?target:PlayState)
 	{
 		var song:SwagSong = PlayState.SONG;
 		var folder:String = Paths.formatToSongPath(song.song);
 		scannedScripts.clear();
 		scannedCharacters.clear();
-		var eventNames = collectEvents(song.events, folder);
+		var sidecar:PreparedEventChart = null;
+		try
+		{
+			sidecar = Song.prepareEventChart(folder);
+		}
+		catch (error:haxe.Exception) {} // Gameplay can retry an unreadable chart.
+		if (target != null) target.preparedEventChart = sidecar;
+		final eventNames = collectEvents(song.events, sidecar?.chart?.events);
 		try
 		{
 			var path:String = Paths.json('$folder/preload');
@@ -57,7 +66,9 @@ class DataPreload
 		if (song.stage == null || song.stage.length < 1)
 			song.stage = StageData.vanillaSongStage(folder);
 
-		var stageData:StageFile = StageData.getStageFile(song.stage);
+		final preparedStage = StageData.prepareStageFile(song.stage);
+		if (target != null) target.preparedStageFile = preparedStage;
+		final stageData = preparedStage.data;
 		if (stageData != null)
 		{
 			var imgs:Array<String> = [];
@@ -132,7 +143,7 @@ class DataPreload
 		for (event in scriptEventInputs)
 			if (event[0] == 'Change Character') preloadCharacter(event[2]);
 
-		preloadMisc();
+		preloadMisc(stageData);
 		preloadScript(folder, eventNames);
 		scriptEventInputs = [];
 		scannedScripts.clear();
@@ -203,10 +214,9 @@ class DataPreload
 		}
 	}
 
-	static function preloadMisc()
+	static function preloadMisc(stageData:StageFile)
 	{
 		var ratingsData:Array<Rating> = Rating.loadDefault();
-		var stageData:StageFile = StageData.getStageFile(PlayState.SONG.stage);
 
 		var uiPrefix:String = '';
 		var uiSuffix:String = '';
@@ -249,22 +259,17 @@ class DataPreload
 		}
 	}
 
-	static function collectEvents(chartEvents:Array<Dynamic>, songFolder:String):Array<String>
+	static function collectEvents(chartEvents:Array<Dynamic>, sidecarEvents:Array<Dynamic>):Array<String>
 	{
-		var names:Array<String> = [];
-		var seen = new StringMap<Bool>();
+		final names:Array<String> = [];
+		final seen:EventInputKeys = new StringMap();
 		scriptEventInputs = [];
 		addEventInputs(names, seen, chartEvents);
-		try
-		{
-			var sidecar = Song.getChart('events', songFolder, true);
-			if (sidecar != null) addEventInputs(names, seen, sidecar.events);
-		}
-		catch (error:haxe.Exception) {} // A song may have no separate events file.
+		addEventInputs(names, seen, sidecarEvents);
 		return names;
 	}
 
-	static function addEventInputs(names:Array<String>, seen:StringMap<Bool>, groups:Array<Dynamic>):Void
+	static function addEventInputs(names:Array<String>, seen:EventInputKeys, groups:Array<Dynamic>):Void
 	{
 		if (groups == null) return;
 		for (group in groups)
@@ -273,12 +278,25 @@ class DataPreload
 			for (entry in (cast group[1]:Array<Dynamic>))
 			{
 				if (!Std.isOfType(entry, Array) || !Std.isOfType(entry[0], String) || entry[0] == '') continue;
-				var event:Array<String> = [entry[0], entry[1] == null ? '' : Std.string(entry[1]), entry[2] == null ? '' : Std.string(entry[2])];
-				var key = Json.stringify(event);
-				if (seen.exists(key)) continue;
-				seen.set(key, true);
-				if (!names.contains(event[0])) names.push(event[0]);
-				scriptEventInputs.push(event);
+				final name:String = entry[0];
+				final firstValue = entry[1] == null ? '' : Std.string(entry[1]);
+				final secondValue = entry[2] == null ? '' : Std.string(entry[2]);
+				var firstValues = seen.get(name);
+				if (firstValues == null)
+				{
+					names.push(name);
+					firstValues = new StringMap();
+					seen.set(name, firstValues);
+				}
+				var secondValues = firstValues.get(firstValue);
+				if (secondValues == null)
+				{
+					secondValues = new StringMap();
+					firstValues.set(firstValue, secondValues);
+				}
+				if (secondValues.exists(secondValue)) continue;
+				secondValues.set(secondValue, true);
+				scriptEventInputs.push([name, firstValue, secondValue]);
 			}
 		}
 	}
@@ -363,13 +381,27 @@ class DataPreload
 			var input = readScript(path);
 			if (input == null) return;
 			var root = new LuaPreloadParser().parseFromString(stripScriptBOM(input));
-			if (root != null) LuaPreloadValues.scan(root, events, collectLuaCall);
+			if (root != null) LuaPreloadValues.scan(root, events, collectLuaCall, acceptsLuaPreloadCall);
 		}
 		catch (error:haxe.Exception)
 		{
 			trace('Could not scan Lua preload references in $path: ${error.message}');
 		}
 		#end
+	}
+
+	// Keep the accepted names in sync with collectLuaCall.
+	static function acceptsLuaPreloadCall(name:String):Bool
+	{
+		return switch (name)
+		{
+			case 'makeLuaSprite', 'makeAnimatedLuaSprite', 'loadGraphic', 'loadFrames',
+				'precacheImage', 'addCharacterToList', 'precacheSound', 'playSound',
+				'precacheMusic', 'playMusic', 'addLuaScript', 'addHScript', 'runHaxeCode', 'startDialogue':
+				true;
+			default:
+				false;
+		};
 	}
 
 	static function collectLuaCall(name:String, params:Array<Dynamic>):Void

@@ -35,13 +35,15 @@ class DataCalc
 	static public var updateTimeSave:Float = 0;
 	static public var updateMember:Float = 0;
 	static var updateInitialized:Bool = false;
-	static var memoryTimeSave:Float = 0;
 	static var memoryTargetApp:Float = 0;
 	static var memoryTargetGc:Float = 0;
 	static var memoryStartApp:Float = 0;
 	static var memoryStartGc:Float = 0;
 	static var memoryTransitionTime:Float = 0;
 	static var memoryInitialized:Bool = false;
+	static final usage = new PerformanceUsage();
+	static public var cpuUsage(default, null):Null<Float>;
+	static public var gpuUsage(default, null):Null<Float>;
 	#if sys
 	static var memorySampleMutex:Mutex = new Mutex();
 	static var memorySampleThread:Thread;
@@ -51,7 +53,7 @@ class DataCalc
 	static var memorySampleGc:Float = 0;
 	#end
 
-	static public function update()
+	static public function update(sampleUsage:Bool = true)
 	{
 		updateMember++;
 
@@ -73,6 +75,7 @@ class DataCalc
 			updateTimeSave = time;
 			updateLowTime = time;
 			updateMember = 0;
+			requestMemorySample(time);
 			return;
 		}
 		if (time - updateLowTime >= 1000)
@@ -83,8 +86,9 @@ class DataCalc
 				: updateFPS;
 			updateWorstSample = 0;
 			updateLowTime = time;
+			requestMemorySample(time);
 		}
-		if (time - updateTimeSave < 100)
+		if (time - updateTimeSave < ClientPrefs.data.fpsRefreshInterval)
 			return;
 
 		var updateWait:Float = time - updateTimeSave;
@@ -94,7 +98,7 @@ class DataCalc
 		updateTimeSave = time;
 		updateMember = 0;
 		/////////////////// →更新
-		// Report the real 100 ms throughput window. The previous 90% smoothing
+		// Report the number of actual updates in the panel's sampling window. The previous 90% smoothing
 		// hid a 100+ ms stop-the-world hitch behind a still-high number for
 		// several seconds, which made the counter visibly disagree with motion.
 		updateFrameTime = updateWait / currentMember;
@@ -112,7 +116,10 @@ class DataCalc
 		//	FlxG.stage.window.frameRate = ClientPrefs.data.framerate;
 		//}
 
-		updateMemorySample(time);
+		updateMemoryDisplay(time);
+		usage.refresh(sampleUsage, lime.system.System.getTimerNano());
+		cpuUsage = usage.cpu;
+		gpuUsage = usage.gpu;
 
 		if (perfTraceEnabled && time - perfTraceTime >= 1000)
 		{
@@ -126,6 +133,15 @@ class DataCalc
 		////////////////// 数据初始化
 	}
 
+	static public function usageText():String
+	{
+		final cpu = cpuUsage;
+		final gpu = gpuUsage;
+		final cpuText = cpu == null ? "" : "CPU " + Math.round(cpu) + "%";
+		final gpuText = gpu == null ? "" : "GPU " + Math.round(gpu) + "%";
+		return cpuText == "" ? gpuText : gpuText == "" ? cpuText : cpuText + "   " + gpuText;
+	}
+
 	/**
 	 * Heap statistics need a consistent NovaGC region snapshot. Large asset
 	 * sets can contain thousands of regions, so taking that snapshot on the
@@ -133,21 +149,13 @@ class DataCalc
 	 * 1 Hz display accuracy, but let one persistent worker take the snapshot
 	 * and only publish its completed result from the main thread.
 	 */
-	static function updateMemorySample(time:Float):Void
+	static function requestMemorySample(time:Float):Void
 	{
 		#if sys
 		var worker:Thread = null;
 		memorySampleMutex.acquire();
-		if (memorySampleReady)
+		if (!memorySamplePending)
 		{
-			setMemoryTarget(memorySampleApp, memorySampleGc, time);
-			memorySampleReady = false;
-		}
-
-		if (!memorySamplePending &&
-			(memoryTimeSave == 0 || time - memoryTimeSave >= 1000))
-		{
-			memoryTimeSave = time;
 			memorySamplePending = true;
 			if (memorySampleThread == null)
 				memorySampleThread = Thread.create(memorySampleWorker);
@@ -158,11 +166,20 @@ class DataCalc
 		if (worker != null)
 			worker.sendMessage(true);
 		#else
-		if (memoryTimeSave == 0 || time - memoryTimeSave >= 1000)
+		setMemoryTarget(getAppMem(), getGcMem(), time);
+		#end
+	}
+
+	static function updateMemoryDisplay(time:Float):Void
+	{
+		#if sys
+		memorySampleMutex.acquire();
+		if (memorySampleReady)
 		{
-			memoryTimeSave = time;
-			setMemoryTarget(getAppMem(), getGcMem(), time);
+			setMemoryTarget(memorySampleApp, memorySampleGc, time);
+			memorySampleReady = false;
 		}
+		memorySampleMutex.release();
 		#end
 		if (memoryInitialized)
 		{
@@ -174,7 +191,8 @@ class DataCalc
 
 	static function setMemoryTarget(app:Float, gc:Float, time:Float):Void
 	{
-		if (!memoryInitialized)
+		// A panel window as long as the sampling interval can show the latest value directly.
+		if (!memoryInitialized || ClientPrefs.data.fpsRefreshInterval >= 1000)
 		{
 			appMem = app;
 			gcMem = gc;
@@ -227,6 +245,7 @@ class DataCalc
 	static public function draw()
 	{
 		var stamp = lime.system.System.getTimerNano();
+		usage.recordFrame(stamp);
 		if (!drawInitialized || stamp < drawLastStamp)
 		{
 			drawInitialized = true;
@@ -252,8 +271,7 @@ class DataCalc
 			drawLowTime = stamp;
 		}
 		var drawWait:Float = stamp - drawTimeSave;
-		// At high mobile refresh rates, small boundary shifts dominate a 100 ms sample.
-		if (drawWait < (#if mobile 500 #else 100 #end))
+		if (drawWait < ClientPrefs.data.fpsRefreshInterval)
 			return;
 
 		var currentCount:Float = drawCount;

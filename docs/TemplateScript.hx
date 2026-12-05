@@ -53,8 +53,7 @@ function onStepHit()
 
 function onUpdate(elapsed:Float)
 {
-	// Follows game updates or drawing. A positive script rate caps callbacks on the selected clock.
-	// elapsed is scaled seconds for this tick. Multiple draw ticks can observe the same input edge.
+	// Runs before the gameplay update. elapsed is the scaled time in seconds.
 }
 
 function onUpdatePost(elapsed:Float)

@@ -8,7 +8,7 @@ on:
         required: true
         default: ''
       replace_existing_release:
-        description: '更新同版本的安装包，保留其他附件和发布信息'
+        description: '更新同版本的安装包和依赖清单，保留其他附件和发布信息'
         required: false
         type: boolean
         default: false
@@ -98,50 +98,72 @@ jobs:
             git push
           fi
           echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
-          
+
+  resolve-dependencies:
+    name: Freeze Release dependencies
+    needs: update-versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.update-versions.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Freeze and upload the shared Release manifest
+        uses: ./.github/actions/hmm-dependencies
+        with:
+          artifact-name: release-hmm
+
   mobile-build:
     name: "Mobile Build"
-    needs: update-versions
+    needs: [update-versions, resolve-dependencies]
     uses: ./.github/workflows/MobileBuild.yml
     with:
       dependencies_to_update: 'all'
       release_commit: ${{ needs.update-versions.outputs.commit_sha }}
+      use_release_dependencies: true
     secrets: inherit
 
   macos-build:
     name: "macOS Build"
-    needs: update-versions
+    needs: [update-versions, resolve-dependencies]
     uses: ./.github/workflows/MacBuild.yml
     with:
       release_commit: ${{ needs.update-versions.outputs.commit_sha }}
+      use_release_dependencies: true
     secrets: inherit
 
   windows-build:
     name: "Windows Build"
-    needs: update-versions
+    needs: [update-versions, resolve-dependencies]
     uses: ./.github/workflows/WindowsBuild.yml
     with:
       release_commit: ${{ needs.update-versions.outputs.commit_sha }}
+      use_release_dependencies: true
     secrets: inherit
 
   linux-build:
     name: "Linux Build"
-    needs: update-versions
+    needs: [update-versions, resolve-dependencies]
     uses: ./.github/workflows/LinuxBuild.yml
     with:
       release_commit: ${{ needs.update-versions.outputs.commit_sha }}
+      use_release_dependencies: true
     secrets: inherit
 
   releaser:
     name: "Create Release"
-    needs: [update-versions, mobile-build, macos-build, windows-build, linux-build]
+    needs: [update-versions, resolve-dependencies, mobile-build, macos-build, windows-build, linux-build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       RELEASE_TAG: "V${{ needs.update-versions.outputs.version_name }}"
       BUILD_SHA: ${{ needs.update-versions.outputs.commit_sha }}
-      RELEASE_ASSETS: '["android.zip", "ios.zip", "linux.zip", "macOS-15.zip", "windows.zip"]'
+      RELEASE_ASSETS: '["android.zip", "ios.zip", "linux.zip", "macOS-15.zip", "windows.zip", "hmm.json"]'
     steps:
       - name: Download Android Build
         uses: actions/download-artifact@v4
@@ -171,6 +193,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: LinuxBuild
+          path: artifacts/
+
+      - name: Download the frozen HMM manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: release-hmm
           path: artifacts/
 
       - name: List downloaded artifacts
@@ -278,7 +306,7 @@ jobs:
             });
             fs.writeFileSync('release-replacement.json', JSON.stringify({id: replacement.id}));
 
-      - name: Update installation packages on the existing release
+      - name: Update build assets on the existing release
         if: steps.release-metadata.outputs.mode == 'update'
         uses: actions/github-script@v9
         with:
@@ -291,9 +319,10 @@ jobs:
 
             async function upload(file, name) {
               const data = fs.readFileSync(file);
+              const contentType = file.endsWith('.json') ? 'application/json' : 'application/zip';
               const {data: uploaded} = await github.rest.repos.uploadReleaseAsset({
                 ...assets, name, data,
-                headers: {'content-type': 'application/zip', 'content-length': data.length}
+                headers: {'content-type': contentType, 'content-length': data.length}
               });
               if (uploaded.state !== 'uploaded' || uploaded.size !== data.length) {
                 throw new Error(`Incomplete uploaded asset: ${name}`);
@@ -343,6 +372,7 @@ jobs:
           body: ${{ steps.release-metadata.outputs.body }}
           files: |
             artifacts/*.zip
+            artifacts/hmm.json
           fail_on_unmatched_files: true
 
       - name: Verify replacement and restore publication state if needed

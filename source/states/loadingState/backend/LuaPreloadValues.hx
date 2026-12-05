@@ -9,16 +9,19 @@ class LuaPreloadValues
 	static final UNKNOWN:Dynamic = {};
 	final onCall:(String, Array<Dynamic>) -> Void;
 	final eventInputs:Null<Array<Array<String>>>;
+	final acceptsCall:Null<String->Bool>;
 
-	public static function scan(root:LuaExpr, eventInputs:Null<Array<Array<String>>>, onCall:(String, Array<Dynamic>) -> Void):Void
+	public static function scan(root:LuaExpr, eventInputs:Null<Array<Array<String>>>, onCall:(String, Array<Dynamic>) -> Void,
+		?acceptsCall:String->Bool):Void
 	{
-		new LuaPreloadValues(eventInputs, onCall).visit(root, newScope());
+		new LuaPreloadValues(eventInputs, onCall, acceptsCall).visit(root, newScope());
 	}
 
-	function new(eventInputs:Null<Array<Array<String>>>, onCall:(String, Array<Dynamic>) -> Void)
+	function new(eventInputs:Null<Array<Array<String>>>, onCall:(String, Array<Dynamic>) -> Void, acceptsCall:Null<String->Bool>)
 	{
 		this.eventInputs = eventInputs;
 		this.onCall = onCall;
+		this.acceptsCall = acceptsCall;
 	}
 
 	static function newScope(?parent:LuaValueScope):LuaValueScope
@@ -72,7 +75,7 @@ class LuaPreloadValues
 				visitLoop(body, scope, []);
 			case ECall(target, params):
 				final name = identifier(target);
-				if (name != null)
+				if (name != null && (acceptsCall == null || acceptsCall(name)))
 					onCall(name, [for (param in params) {
 						final value = getValue(param, scope.values);
 						value == UNKNOWN ? null : value;
@@ -97,6 +100,9 @@ class LuaPreloadValues
 	{
 		if (name == 'onEvent' && eventInputs != null && eventInputs.length > 0)
 		{
+			// Each event has an isolated scope. With no relevant calls the function contributes no preload work.
+			if (eventInputs.length > 1 && acceptsCall != null && !hasAcceptedCall(body)) return;
+
 			for (values in eventInputs)
 			{
 				final instance = newScope(scope);
@@ -109,6 +115,26 @@ class LuaPreloadValues
 		final instance = newScope(scope);
 		for (arg in args) instance.values.set(arg, UNKNOWN);
 		visit(body, instance);
+	}
+
+	function hasAcceptedCall(body:LuaExpr):Bool
+	{
+		final remaining = [body];
+		final enqueue = (child:LuaExpr) -> { if (child != null) remaining.push(child); };
+		while (remaining.length > 0)
+		{
+			final expression = remaining.pop();
+			if (expression == null) continue;
+			switch (expression.expr)
+			{
+				case ECall(target, _):
+					final name = identifier(target);
+					if (name != null && acceptsCall(name)) return true;
+				case _:
+			}
+			LuaTools.iter(expression, enqueue);
+		}
+		return false;
 	}
 
 	function visitAssignment(targets:LuaExpr, values:LuaExpr, scope:LuaValueScope, isLocal:Bool):Void

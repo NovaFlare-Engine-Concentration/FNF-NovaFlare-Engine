@@ -39,10 +39,10 @@ import openfl.text.TextFieldAutoSize;
 import openfl.text.TextFormatAlign;
 import openfl.display.Graphics;
 import openfl.utils.Assets;
-import openfl.events.Event;
+import openfl.events.MouseEvent;
+import openfl.events.TouchEvent;
 import openfl.geom.Matrix;
 import openfl.geom.Rectangle;
-import openfl.geom.Point;
 // import openfl.display.Bitmap; // Removed
 // import openfl.display.BitmapData; // Removed
 
@@ -50,6 +50,7 @@ typedef MonitorItem = {
     var name:String;
     var suffix:String;
     var func:Void->Float;
+    var ?available:Void->Bool;
     var min:Dynamic; // Float or Void->Float
     var max:Dynamic; // Float or Void->Float
     var minColor:FlxColor;
@@ -108,10 +109,17 @@ class GraphMonitor extends Sprite
     /** 底部标签页容器 */
     public var tabsContainer:Sprite;
 
-    /** The selector highlight for the active tab */
-    /** 底部标签页的选中高亮块 */
-    public var tabSelector:Sprite;
-    private var tabItems:Array<Sprite> = [];
+    static inline final SUMMARY_HEIGHT = 34;
+    static inline final BUTTON_HEIGHT = 34;
+    var summaryContainer:Sprite;
+    var summaryHighlight:Shape;
+    var summaryLabels:Array<TextField> = [];
+    var summaryActivePosition:Int = -1;
+    var summaryCount:Int = 0;
+    var navigationLabel:TextField;
+    var lastNavigationDirection:Int = 0;
+    var lastNavigationWasTouch:Bool = false;
+    var lastNavigationTime:Float = -1;
 
     // --- Configuration Variables ---
 
@@ -179,14 +187,6 @@ class GraphMonitor extends Sprite
     /** 底部选中块的透明度 */
     public var tabSelectorAlpha:Float = 1.0;
     
-    /** Manual X offset for mouse input detection (useful if parent is moved) */
-    /** 鼠标输入检测的手动 X 轴偏移量（如果父容器移动了，可用此修正） */
-    public var inputFixX:Float = 0.0;
-    
-    /** Manual Y offset for mouse input detection */
-    /** 鼠标输入检测的手动 Y 轴偏移量 */
-    public var inputFixY:Float = 0.0;
-    
     // --- Layout Margins ---
     
     /** Left margin for the graph (space for axis labels) */
@@ -203,13 +203,12 @@ class GraphMonitor extends Sprite
     
     /** Bottom margin for the graph (space for tabs) */
     /** 图表下边距（留给底部标签的空间） */
-    public var marginGraphBottom:Float = 50.0; 
+    public var marginGraphBottom:Float = SUMMARY_HEIGHT + BUTTON_HEIGHT + 12;
 
     // --- Private Variables ---
 
     public var monitors:Array<MonitorItem> = [];
     public var currentIndex:Int = 0;
-    private var tabTween:FlxTween;
     private var _width:Float;
     private var _height:Float;
     private var bgColor:FlxColor = 0xFFFFFF;
@@ -233,8 +232,6 @@ class GraphMonitor extends Sprite
     private var axisSteps:Array<Float> = [0, 0.2, 0.4, 0.6, 0.8, 1.0];
     private var axisLabelFormat:TextFormat;
     private var fontName:String;
-    private var tabFmtActive:TextFormat;
-    private var tabFmtInactive:TextFormat;
     private var colWidthCache:Int = -1;
     private var lastGraphWCache:Int = -1;
     private var lastMaxHistoryCache:Int = -1;
@@ -303,18 +300,30 @@ class GraphMonitor extends Sprite
         tabsContainer.x = 0;
         // Default pos, will be updated based on marginGraphBottom in updateLayout or similar
         tabsContainer.y = h - marginGraphBottom; 
+        summaryContainer = new Sprite();
+        summaryContainer.mouseEnabled = summaryContainer.mouseChildren = false;
+        summaryContainer.y = tabsContainer.y;
+        summaryHighlight = new Shape();
+        summaryContainer.addChild(summaryHighlight);
+        addChild(summaryContainer);
+        tabsContainer.y += SUMMARY_HEIGHT;
+        tabsContainer.mouseEnabled = tabsContainer.mouseChildren = false;
         addChild(tabsContainer);
 
         // Default Data
         maxHistory = Std.int((w - 40) / 4); // roughly 4px per point
         
         axisLabelFormat = new TextFormat(fontName, 10, axisLabelColor);
-        tabFmtActive = new TextFormat(fontName, 12, tabTextActiveColor, true);
-        tabFmtActive.align = TextFormatAlign.CENTER;
-        tabFmtActive.leading = 2;
-        tabFmtInactive = new TextFormat(fontName, 12, tabTextColor, false);
-        tabFmtInactive.align = TextFormatAlign.CENTER;
-        tabFmtInactive.leading = 2;
+        navigationLabel = new TextField();
+        navigationLabel.defaultTextFormat = new TextFormat(fontName, 14, tabTextActiveColor, false, null, null, null, null, TextFormatAlign.CENTER);
+        navigationLabel.width = 96;
+        navigationLabel.height = 22;
+        navigationLabel.x = (_width - navigationLabel.width) / 2;
+        navigationLabel.y = 4 + (BUTTON_HEIGHT - navigationLabel.height) / 2;
+        navigationLabel.mouseEnabled = navigationLabel.selectable = false;
+        tabsContainer.addChild(navigationLabel);
+        tabsContainer.addChild(navigationButton(10, "< Prev", -1));
+        tabsContainer.addChild(navigationButton(_width - 84, "Next >", 1));
     }
 
     private var inputEnabled:Bool = false;
@@ -353,41 +362,54 @@ class GraphMonitor extends Sprite
 
     public function setInputEnabled(value:Bool):Void
     {
-        if (inputEnabled == value) return;
         inputEnabled = value;
-        if (value)
-            addEventListener(Event.ENTER_UPDATE, onEnterFrame);
-        else
-            removeEventListener(Event.ENTER_UPDATE, onEnterFrame);
+        tabsContainer.mouseChildren = value;
     }
-    
-    private function onEnterFrame(e:Event):Void
+
+    function navigationButton(x:Float, label:String, direction:Int):Sprite
     {
-        // Handle Input Check (Only mouse event logic here)
-        if (FlxG.mouse.justPressed)
+        final button = new Sprite();
+        button.x = x;
+        button.y = 4;
+        button.graphics.beginFill(0x242424, 0.8);
+        button.graphics.drawRoundRect(0, 0, 74, BUTTON_HEIGHT, 6, 6);
+        button.graphics.endFill();
+        button.buttonMode = true;
+        button.mouseChildren = false;
+        final text = new TextField();
+        text.defaultTextFormat = new TextFormat(fontName, 14, tabTextColor, false, null, null, null, null, TextFormatAlign.CENTER);
+        text.width = 74;
+        text.height = 24;
+        text.y = (BUTTON_HEIGHT - text.height) / 2;
+        text.mouseEnabled = text.selectable = false;
+        text.text = label;
+        button.addChild(text);
+        button.addEventListener(MouseEvent.CLICK, (_:MouseEvent) -> navigate(direction, false));
+        button.addEventListener(TouchEvent.TOUCH_TAP, (_:TouchEvent) -> navigate(direction, true));
+        return button;
+    }
+
+    function navigate(direction:Int, touch:Bool):Void
+    {
+        if (!inputEnabled || !renderingEnabled || monitors.length < 2) return;
+        final now = haxe.Timer.stamp();
+        if (lastNavigationDirection == direction && lastNavigationWasTouch != touch && now - lastNavigationTime < 0.2) return;
+        lastNavigationDirection = direction;
+        lastNavigationWasTouch = touch;
+        lastNavigationTime = now;
+        for (step in 1...monitors.length)
         {
-            final stage = Lib.current.stage;
-            // GraphMonitor is nested below ExtraCounter and FPSViewer. The old
-            // absolute x/y calculation ignored every parent scale (notably
-            // fpsScale), so the visible tabs and their click regions diverged.
-            // Convert the Stage pointer into this monitor's local space instead;
-            // the complete parent translation and scale chain is then applied.
-            final localMouse = globalToLocal(new Point(stage.mouseX, stage.mouseY));
-            final mx = localMouse.x;
-            final my = localMouse.y;
-            
-            // Check overlap with tabs container area (bottom margin area)
-            if (mx >= 0 && mx <= _width && my >= _height - marginGraphBottom && my <= _height)
+            final index = (currentIndex + direction * step + monitors.length) % monitors.length;
+            if (isAvailable(monitors[index]))
             {
-                var tabWidth = _width / monitors.length;
-                var clickedIndex = Math.floor(mx / tabWidth);
-                if (clickedIndex >= 0 && clickedIndex < monitors.length)
-                {
-                    selectMonitor(clickedIndex);
-                }
+                selectMonitor(index);
+                return;
             }
         }
     }
+
+    inline function isAvailable(monitor:MonitorItem):Bool
+        return monitor.available == null || monitor.available();
 
     private function updateBackground():Void
     {
@@ -404,7 +426,7 @@ class GraphMonitor extends Sprite
         updateBackground();
     }
 
-    public function addMonitor(name:String, suffix:String, func:Void->Float, min:Dynamic = 0, max:Dynamic = null, minColor:FlxColor = 0xFF00FF00, maxColor:FlxColor = 0xFFFF0000, ?titleLeft:String, ?titleRight:String):Void
+    public function addMonitor(name:String, suffix:String, func:Void->Float, min:Dynamic = 0, max:Dynamic = null, minColor:FlxColor = 0xFF00FF00, maxColor:FlxColor = 0xFFFF0000, ?titleLeft:String, ?titleRight:String):MonitorItem
     {
         var minHue = minColor.hue;
         var minSat = minColor.saturation;
@@ -444,12 +466,13 @@ class GraphMonitor extends Sprite
         {
             selectMonitor(0);
         }
-        refreshTabs();
+        updateNavigationLabel();
+        return m;
     }
 
     public function selectMonitor(index:Int):Void
     {
-        if (index < 0 || index >= monitors.length) return;
+        if (index < 0 || index >= monitors.length || !isAvailable(monitors[index])) return;
         currentIndex = index;
         
         var m = monitors[index];
@@ -476,19 +499,13 @@ class GraphMonitor extends Sprite
         gridLayer.y = marginGraphTop;
         labelsContainer.x = graph.x;
         labelsContainer.y = graph.y;
-        tabsContainer.y = _height - marginGraphBottom;
+        summaryContainer.y = _height - marginGraphBottom;
+        tabsContainer.y = summaryContainer.y + SUMMARY_HEIGHT;
         
         // Update Titles
         titleLeft.text = (m.titleLeft != null) ? m.titleLeft : m.name;
         
-        var idx = (m.historyIndex - 1 + maxHistory) % maxHistory;
-        var currentVal = m.dataHistory[idx];
-        var displayVal = Math.floor(currentVal * 10) / 10;
-        
-        if (m.titleRight != null) 
-            titleRight.text = m.titleRight;
-        else
-            titleRight.text = displayVal + " " + m.suffix;
+        titleRight.text = m.titleRight != null ? m.titleRight : latestValueText(m);
             
         titleRight.x = _width - 20 - titleRight.width; // Re-align right
         
@@ -501,153 +518,99 @@ class GraphMonitor extends Sprite
         
         var formatR = titleRight.defaultTextFormat; formatR.color = titleRightColor; titleRight.setTextFormat(formatR); titleRight.defaultTextFormat = formatR;
 
-        // Animate Tab Selector
-         if (tabSelector != null)
-         {
-             var tabWidth = _width / monitors.length;
-             var targetX = (index * tabWidth) + 5;
-             if (tabTween != null) tabTween.cancel();
-             tabTween = FlxTween.tween(tabSelector, {x: targetX}, 0.25, {ease: FlxEase.circOut});
-         }
- 
-         refreshTabs();
-         
+        updateNavigationLabel();
         drawGrid(m);
         rebuildGraphBitmap(m);
     }
 
-    private function refreshTabs():Void
+    function updateNavigationLabel():Void
     {
-        var tabWidth = _width / (monitors.length == 0 ? 1 : monitors.length);
-        if (tabSelector == null)
+        var count = 0;
+        var position = 0;
+        for (index => monitor in monitors)
         {
-            tabSelector = new Sprite();
+            if (index != currentIndex && !isAvailable(monitor)) continue;
+            count++;
+            if (index <= currentIndex) position++;
         }
-        tabSelector.graphics.clear();
-        tabSelector.graphics.beginFill(tabSelectorColor, tabSelectorAlpha);
-        var selectorH = marginGraphBottom - 10;
-        tabSelector.graphics.drawRoundRect(0, (marginGraphBottom - selectorH)/2, tabWidth - 10, selectorH, 10, 10);
-        tabSelector.graphics.endFill();
-        if (tabSelector.parent != tabsContainer) tabsContainer.addChildAt(tabSelector, 0);
+        final value = '$position / $count';
+        if (navigationLabel.text != value) navigationLabel.text = value;
+        updateSummary(count);
+    }
 
-        while (tabItems.length > monitors.length)
+    function updateSummary(count:Int):Void
+    {
+        if (count == 0) return;
+        final itemWidth = _width / count;
+        var position = 0;
+        for (index => monitor in monitors)
         {
-            var rem = tabItems.pop();
-            if (rem != null && rem.parent != null) rem.parent.removeChild(rem);
+            if (index != currentIndex && !isAvailable(monitor)) continue;
+            final label = summaryLabelAt(position);
+            label.visible = true;
+            label.width = itemWidth;
+            label.x = position * itemWidth;
+            final text = monitor.name + "\n" + latestValueText(monitor);
+            if (label.text != text) label.text = text;
+            label.textColor = index == currentIndex ? tabTextActiveColor : tabTextColor;
+            label.alpha = tabTextAlpha;
+            if (index == currentIndex && (position != summaryActivePosition || count != summaryCount))
+            {
+                summaryHighlight.graphics.clear();
+                summaryHighlight.graphics.beginFill(tabSelectorColor, tabSelectorAlpha);
+                summaryHighlight.graphics.drawRoundRect(position * itemWidth + 2, 1, itemWidth - 4, SUMMARY_HEIGHT - 2, 6, 6);
+                summaryHighlight.graphics.endFill();
+                summaryActivePosition = position;
+                summaryCount = count;
+            }
+            position++;
         }
+        for (index in position...summaryLabels.length) summaryLabels[index].visible = false;
+    }
 
-        for (i in 0...monitors.length)
-        {
-            var item = monitors[i];
-            var tab:Sprite;
-            if (i < tabItems.length)
-            {
-                tab = tabItems[i];
-            }
-            else
-            {
-                tab = new Sprite();
-                var tf = new TextField();
-                tf.defaultTextFormat = tabFmtInactive;
-                tf.alpha = tabTextAlpha;
-                tf.autoSize = TextFieldAutoSize.CENTER;
-                tf.name = "tf_" + i;
-                tf.selectable = false;
-                tf.mouseEnabled = false;
-                tab.addChild(tf);
-                tabItems.push(tab);
-                tabsContainer.addChild(tab);
-            }
+    function summaryLabelAt(index:Int):TextField
+    {
+        if (index < summaryLabels.length) return summaryLabels[index];
+        final label = new TextField();
+        label.defaultTextFormat = new TextFormat(fontName, 11, tabTextColor, false, null, null, null, null, TextFormatAlign.CENTER);
+        label.height = SUMMARY_HEIGHT;
+        label.multiline = true;
+        label.selectable = label.mouseEnabled = false;
+        summaryLabels.push(label);
+        summaryContainer.addChild(label);
+        return label;
+    }
 
-            var tf = cast(tab.getChildByName("tf_" + i), TextField);
-            var idx = (item.historyIndex - 1 + maxHistory) % maxHistory;
-            var val = item.dataHistory[idx];
-            var displayVal = Math.floor(val * 10) / 10;
-            tf.text = item.name + "\n" + displayVal + " " + item.suffix;
-
-            var maxWidth = tabWidth - 4;
-            tf.scaleX = 1.0;
-            tf.scaleY = 1.0;
-            if (tf.width > maxWidth)
-            {
-                tf.scaleX = maxWidth / tf.width;
-                tf.scaleY = tf.scaleX;
-            }
-
-            tf.x = (tabWidth - tf.width) / 2;
-            tf.y = (marginGraphBottom - tf.height) / 2;
-
-            tab.x = i * tabWidth;
-        }
-
-        var tabWidthAll = _width / (monitors.length == 0 ? 1 : monitors.length);
-        var targetX = (currentIndex * tabWidthAll) + 5;
-        tabSelector.x = targetX;
+    function latestValueText(monitor:MonitorItem):String
+    {
+        if (!isAvailable(monitor)) return "—";
+        final last = (monitor.historyIndex - 1 + maxHistory) % maxHistory;
+        final value = Math.floor(monitor.dataHistory[last] * 10) / 10;
+        return value + " " + monitor.suffix;
     }
 
     public function update():Void
     {
         if (!renderingEnabled || monitors.length == 0) return;
-        
-        // Update ALL monitors' data history
-        for (m in monitors)
+        for (monitor in monitors)
         {
-            var val = m.func();
-            // Ring buffer write
-            m.dataHistory[m.historyIndex] = val;
-            m.historyIndex = (m.historyIndex + 1) % maxHistory;
+            if (!isAvailable(monitor)) continue;
+            monitor.dataHistory[monitor.historyIndex] = monitor.func();
+            monitor.historyIndex = (monitor.historyIndex + 1) % maxHistory;
         }
 
-        var currentMon = monitors[currentIndex];
-        drawGraphIncremental(currentMon);
-
-        // Update Tab Texts (Current Values) and Right Title
-        for (i in 0...monitors.length)
+        final currentMon = monitors[currentIndex];
+        if (isAvailable(currentMon)) drawGraphIncremental(currentMon);
+        if (currentMon.titleRight == null)
         {
-            var m = monitors[i];
-            
-            if (i == currentIndex && m.titleRight == null)
+            final value = latestValueText(currentMon);
+            if (titleRight.text != value)
             {
-                var idx = (m.historyIndex - 1 + maxHistory) % maxHistory;
-                var currentVal = m.dataHistory[idx];
-                var displayVal = Math.floor(currentVal * 10) / 10;
-                titleRight.text = displayVal + " " + m.suffix;
-                titleRight.x = _width - 20 - titleRight.width; 
-            }
-
-            if (i >= tabItems.length) break;
-            var tab = tabItems[i];
-            var tf = cast(tab.getChildByName("tf_" + i), TextField);
-            if (tf != null)
-            {
-                var m = monitors[i];
-                var idx = (m.historyIndex - 1 + maxHistory) % maxHistory;
-                var v = m.dataHistory[idx];
-                
-                var displayVal = Math.floor(v * 10) / 10; // Simple formatting
-                tf.text = m.name + "\n" + displayVal + " " + m.suffix;
-                
-                var tabWidth = _width / monitors.length;
-                var maxWidth = tabWidth - 4;
-                
-                tf.scaleX = 1.0; 
-                tf.scaleY = 1.0;
-                
-                if (tf.width > maxWidth)
-                {
-                    tf.scaleX = maxWidth / tf.width;
-                    tf.scaleY = tf.scaleX;
-                }
-                
-                tf.x = (tabWidth - tf.width) / 2;
-                tf.y = (marginGraphBottom - tf.height) / 2;
-                
-                 var isSelected = (i == currentIndex);
-                 var color = isSelected ? tabTextActiveColor : tabTextColor;
-                 tf.setTextFormat(isSelected ? tabFmtActive : tabFmtInactive);
-                 tf.alpha = tabTextAlpha;
+                titleRight.text = value;
+                titleRight.x = _width - 20 - titleRight.width;
             }
         }
+        updateNavigationLabel();
     }
 
     private function getColWidth(graphW:Int):Int

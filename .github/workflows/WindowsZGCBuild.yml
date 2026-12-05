@@ -32,6 +32,9 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      - name: Prepare frozen Haxe dependencies
+        uses: ./.github/actions/hmm-dependencies
+
       - name: Verify pinned NovaGC sources
         shell: pwsh
         run: |
@@ -131,6 +134,8 @@ jobs:
           haxelib setup C:\haxelib
           haxelib git hmm https://github.com/NovaFlare-Engine-haxelib/hmm-3.1.0 70aca779a9d374a6e6b83c18715a3991a147ca37 --skip-dependencies --quiet
           haxelib run hmm install
+          python tools/resolve-hmm.py verify --input hmm.json --repair
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen Haxe dependencies could not be verified' }
           ./tools/setup-novaflare-render-dependencies.ps1 -Component ImageCoordinates
           haxelib dev hxcpp "$env:GITHUB_WORKSPACE\hxcpp"
 
@@ -141,6 +146,28 @@ jobs:
               -not $hxcppPath.StartsWith($expectedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw "NovaGC hxcpp override failed. Expected $expectedRoot or a child path, got $hxcppPath"
           }
+
+      - name: Record the NovaGC runtime in the frozen manifest
+        shell: pwsh
+        run: |
+          $manifestPath = '_build/dependencies/hmm.json'
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          $runtime = $manifest.dependencies | Where-Object { $_.name -eq 'hxcpp' }
+          $runtimeUrl = git config -f .gitmodules --get submodule.hxcpp-novagc.url
+          if ($LASTEXITCODE -ne 0 -or !$runtime -or !$runtimeUrl) {
+            throw 'Could not identify the NovaGC hxcpp dependency'
+          }
+          $runtime.url = $runtimeUrl.Trim()
+          $runtime.ref = $env:NOVAGC_HXCPP_SOURCE_COMMIT
+          $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
+
+      - name: Upload frozen Haxe dependencies
+        uses: actions/upload-artifact@v4
+        with:
+          name: hmm-windows-zgc
+          path: _build/dependencies/hmm.json
+          if-no-files-found: error
+          overwrite: true
 
       - name: Install pinned NovaGC Haxe compiler
         shell: pwsh

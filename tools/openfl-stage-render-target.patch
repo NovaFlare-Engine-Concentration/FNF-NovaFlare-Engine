@@ -14,8 +14,7 @@ diff --git a/src/openfl/display/Stage.hx b/src/openfl/display/Stage.hx
 index 5dd472b..f50579a 100644
 --- a/src/openfl/display/Stage.hx
 +++ b/src/openfl/display/Stage.hx
-@@ -992,6 +992,17 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
- 	@:noCompletion private var __deltaTime:Float;
+@@ -993,5 +993,16 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
  	@:noCompletion private var __dirty:Bool;
  	@:noCompletion private var __displayMatrix:Matrix;
 +
@@ -72,10 +71,7 @@ index 5dd472b..f50579a 100644
  		#if sys
  		var __novaStarted = __novaPerfTrace ? haxe.Timer.stamp() : 0.0;
  		var __novaAfterUpdate = 0.0;
-@@ -2355,6 +2390,10 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
- 			#if openfl_pool_events
- 			Event.__pool.release(event);
- 			#end
+@@ -2358,3 +2393,7 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
 +			#if (cpp && lime)
 +			// A render listener can resize the window after the initial size check.
 +			__syncScaledDrawableSize();
@@ -122,7 +118,7 @@ index 5dd472b..f50579a 100644
  		}
  		#end
  
-@@ -2546,6 +2604,14 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
+@@ -2546,4 +2604,12 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
  		{
  			window.onRender.cancel();
  		}
@@ -135,8 +131,6 @@ index 5dd472b..f50579a 100644
 +		}
 +		#end
  
- 		__rendering = false;
- 	}
 @@ -2880,16 +2946,7 @@ class Stage extends DisplayObjectContainer #if lime implements IModule #end
  	{
  		if (this.window == null || this.window != window) return;

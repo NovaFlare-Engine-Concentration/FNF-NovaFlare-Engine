@@ -31,6 +31,12 @@
 <!-- 2026-11-03 CPPIA investigation: the real Mod Engine 1.0.3 script was scanned without executing it: text CPPIA, 4,973 strings, 208 types, scanner walked the body with no unknown tokens or suspect flag; see D:/game/FNF-NovaFlare-Engine/_build/cppia-scan-673/result.log. The existing Windows build has neither POLYMOD_CPPIA nor the hxcpp scriptable host, so loading remains unsupported. Enabling those flags alone does not establish host ABI or manifest-version compatibility; no native script execution or Hex V3 gameplay has been verified. During test runs, force-close this task's test application and its child processes if system available physical memory falls below 200 MB; the prior 4 GB/4.6 GB thresholds are not stop conditions. -->
 # Origin 历史模组兼容
 
+## TrickyClownedOut 修复包可用现有 Origin 构建加载。
+
+Tricky 1.0.0 声明 API 0.8.4。修复包将故事模式、自由模式和 Expurgation 警告页的入歌调用改为 `LoadingState.loadPlayState`，并修正菜单模块读取空 `PlayState` 和画廊关闭回调。Windows 隔离测试中，原包报 `Could not import funkin.ui.transition.Transition`。修复包的脚本预检为 0 个错误，可见窗口进入 Tricky 菜单、Extras 菜单和故事模式首曲 `Improbable Outset`。完整曲目、结算和画廊返回尚未验收。日志位于 `_build/origin-tricky-20261128-222054/`。[Origin 0.8.4 的歌曲加载入口](https://github.com/FunkinCrew/Funkin/blob/v0.8.4/source/funkin/ui/transition/LoadingState.hx#L334)
+
+修复包 v2 通过 `InputUtil.allPressedWithDebounce` 查询 Freeplay 秘籍、画廊按键和 Expurgation 闪避键。Freeplay 逐个检查歌曲热区。Windows 隔离探针进入实际 Freeplay，运行 80 帧，切换歌曲和难度后以自由模式开始播放 `Improbable Outset`，日志未出现输入字段错误。探针调用菜单方法进行验证，鼠标与触摸热区、Tiky 秘籍和闪避实战尚未验收。日志为 `_build/origin-tricky-20261128-222054/freeplay-probe.stdout.log`。
+
 ## Origin 调试菜单按平台提供操作。
 
 Android 的 Origin 选项页提供 `DEBUG MENU`。轻触选中条目，再次轻触打开谱面、摄像机、动画或舞台编辑器，也可打开 `MOD MENU` 和 `CHARACTER SELECT`。底部返回按钮可回到原选项列表位置。编辑器需要完整的 Origin 外置资源包。手机可直接触摸控件，用系统返回键关闭对话框或从编辑器退出，使用音量键打开虚拟指针以执行右键、滚动和辅助按键操作。文件选择器默认打开引擎存储目录，可浏览系统已授权的目录，同名文件需要再次点按保存。桌面仍提供结算调试和崩溃日志文件夹入口。
@@ -245,6 +251,8 @@ Origin 上游更新复核（2026-11-03）：远端 preview/public-playtest 已�
 原始研究材料保存在本机忽略目录 `_build/origin-version-history/`：`manifest.json` 保存每个标签的完整提交号、API 约束、示例元数据；`source-files.json` 与 `api-path-inventory.json` 保存历史模块路径差异。研究仓库位于 `_build/funkin-history.git`，没有检出另一份游戏或修改运行输出目录。
 
 ## 当前实现与验证边界
+
+Origin HScript 模组可以通过 `funkin.save.Save.instance` 调用 `setLevelScore`、`setSongScore` 和 `applySongRank`，写入当前游戏存档中的关卡成绩、歌曲成绩和歌曲评级。三个方法沿用各自的存档行为，调用参数为关卡或歌曲 ID、难度 ID 和成绩数据。
 
 普通 Windows 完整原生重编译及链接（`origin-ordinary-native-rebuild-118.log`）退出0，日志确认重新编译 `Immix.cpp`；随后 `lime test windows`（`origin-ordinary-lime-test-135.log`）打开 NF 标题画面，人工窗口关闭后命令退出0。启动前 NF 存档的跳过标题视频设置为 true；本次没有执行真实视频生命周期回归。运行后 NF 存档的字节哈希与启动前不同；对反序列化后的全部现有类型（包括六个 StringMap 的键和值）比较未发现变化，验证记录为 `_build/ordinary-nf-save-comparison-145.json`。已保留只读副本，未覆盖用户当前存档；Origin 主存档与较早的预检记录不同，不能据此判断何时发生变化。`Project.xml` 与 `chain.json` 的哈希保持预期。
 

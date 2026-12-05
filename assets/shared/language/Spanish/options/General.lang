@@ -1,8 +1,6 @@
 General => General
 
 framerate => Límite de frecuencia de actualización (TPS)
-scriptUpdateRate => Límite de actualización de scripts
-scriptUpdateFrameLimit => Los scripts siguen el renderizado
 drawFramerate => Límite de fotogramas dibujados (FPS)
 lockRender => Renderizado independiente
 language => Idioma del motor

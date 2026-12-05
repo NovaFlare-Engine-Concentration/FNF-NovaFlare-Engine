@@ -14,36 +14,20 @@ class LuaHScriptErrorLocation
 	static final literalConcat = ~/^[ \t]*\.\.[ \t]*[a-zA-Z_]\w*[ \t]*\.\.[ \t]*\[(=*)\[/;
 	static final callEnd = ~/^[ \t]*\)[ \t]*;?[ \t]*(?:\n|$)/;
 
-	public static function originalOffset(raw:String, prepared:String, offset:Int, syntaxFix:EReg):Null<Int>
+	public static function originalOffset(raw:String, offset:Int, insertedDeclarations:Array<Int>):Null<Int>
 	{
-		if (raw == null || prepared == null || offset < 0 || offset > prepared.length) return null;
-		if (raw == prepared) return offset;
+		final insertedLength = 'var '.length;
+		if (raw == null || offset < 0 || offset > raw.length + insertedDeclarations.length * insertedLength) return null;
 
-		var read = 0;
-		var lengthChange = 0;
-		while (syntaxFix.matchSub(raw, read))
+		var shift = 0;
+		for (position in insertedDeclarations)
 		{
-			var match = syntaxFix.matchedPos();
-			var relative = offset - match.pos - lengthChange;
-			if (relative < 0) break;
-			var name = syntaxFix.matched(2);
-			var type = syntaxFix.matched(3);
-			var annotation = 'var '.length + name.length + ':'.length;
-			var constructor = annotation + type.length + ' = new '.length;
-			var replacementLength = constructor + type.length;
-			if (relative < replacementLength)
-			{
-				// fixSyntax duplicates the constructor name as a type annotation.
-				var typeOffset = match.pos + match.len - type.length;
-				if (relative >= constructor) return typeOffset + relative - constructor;
-				if (relative >= annotation) return typeOffset + Std.int(Math.min(relative - annotation, type.length));
-				var prefix = syntaxFix.matched(1);
-				return relative < 'var '.length ? match.pos : match.pos + (prefix == null ? 0 : prefix.length) + relative - 'var '.length;
-			}
-			lengthChange += replacementLength - match.len;
-			read = match.pos + match.len;
+			var preparedPosition = position + shift;
+			if (offset < preparedPosition) break;
+			if (offset < preparedPosition + insertedLength) return position;
+			shift += insertedLength;
 		}
-		return offset - lengthChange;
+		return offset - shift;
 	}
 
 	public static function lineAt(source:String, offset:Int):Int

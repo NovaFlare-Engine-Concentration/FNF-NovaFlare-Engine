@@ -118,6 +118,10 @@ lime test windows
 
 Android 构建同样启用 Origin 的谱面、摄像机、动画和舞台编辑器。使用相同的布局目录运行 `lime build android -DORIGIN_ASSETS_PATH=D:/path/to/repository/_build/origin-editor-build-assets`。手机运行时仍从引擎存储目录下的 `Funkin/OriginFunkin/assets` 读取 Origin 外置资源，编辑器样式位于 `exclude/ui/editors/style`。
 
+仓库内的 `hmm.json` 记录各库的跟踪分支。构建 Action 将分支解析为提交，安装后核对实际检出的版本，并重装提交不匹配的缓存。Release 的各平台共用同一份依赖清单，发布附件中的 `hmm.json` 记录本次构建所用的提交。
+
+Origin 谱面序列化使用 FunkinCrew 的 `json2object` 开发分支。本地构建提示缺少 `json2object.JsonWriterParams` 时，可在项目根目录运行 `haxelib run hmm reinstall --force json2object`，再用 `haxelib path json2object` 核对当前加载的库。
+
 最新角色与文本缓存修复后，普通 `lime test windows` 再次运行并实际显示 NF 标题画面，关闭后命令退出0（`_build/ordinary-lime-test-195.log`、`.exit`）；`chain.json` 和两个 Origin 存档字节未变，NF 存档重序列化但逐字段内容不变。此检查不代表完整游玩验收。
 
 图片、音频和图集缓存调整后的整批构建再次运行 `lime test windows`（`_build/batched-lime-test-204.log`），实际显示 NF 主菜单并退出0；同一构建的三项临时模组资源检查均通过（`_build/origin-reload-batch-204.json`）。构建中的图标替换警告再次出现；已对生成程序重试并核对32像素图标，首次失败原因尚未确定。三个存档逐字段内容与测试前一致，`chain.json` 字节未变。

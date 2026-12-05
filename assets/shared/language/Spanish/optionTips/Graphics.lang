@@ -10,6 +10,7 @@ rainbowFPS => Cambia el color según los FPS.
 memoryType => Elige los datos de memoria que se muestran.
 fpsScale => Cambia el tamaño del contador.
 fpsDisplayMode => Alterna el contador entre TPS y FPS.
+fpsRefreshInterval => Intervalo entre actualizaciones de los valores. El valor predeterminado es 100 ms.
 
 Watermark => Marca de agua
 showWatermark => Muestra u oculta la marca de agua.

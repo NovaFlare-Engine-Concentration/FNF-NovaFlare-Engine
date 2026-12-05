@@ -420,13 +420,14 @@ class Note extends FlxSprite
 
 	public function reloadNote(texture:String = null, postfix:String = null)
 	{
-		reloadPath(texture, postfix);
+		resolveSkinPath(texture, postfix, isSustainNote);
 
 		// 玩家皮肤后缀叠加前的基础贴图：三级回退的层级按它认，别用叠过后缀的路径去比对
 		var styleBase:String = skin;
 		// 贴图定下来了：记下实际用的皮肤、判定着色体系（RGB 掩码贴图 / 烤色 legacy 贴图）。
 		// 判定要把玩家后缀带上 —— noteSkins 里混着 Classic / Stepmania 这种 legacy 皮肤。
-		skinPath = (PlayState.isPixelStage ? 'pixelUI/' : '') + skin + skinPostfix;
+		skinPath = skin + skinPostfix;
+		if (PlayState.isPixelStage) skinPath = NoteSkinStyle.pixelKey(skinPath);
 		noteStyle = getNoteStyle(styleBase, skinPostfix);
 
 		var lastScaleY:Float = scale.y;
@@ -439,19 +440,13 @@ class Note extends FlxSprite
 
 		if (PlayState.isPixelStage)
 		{
-			skinPixel = skin;
+			var sheet = isSustainNote ? NoteSkinStyle.pixelKey(skin + 'ENDS' + skinPostfix) : skinPath;
+			var graphic = Paths.image(sheet, null, false);
+			if (graphic == null) return;
 
-			if (isSustainNote)
-			{
-				var graphic = Paths.image('pixelUI/' + skinPixel + 'ENDS' + skinPostfix, null, false);
-				loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / 2));
-				originalHeight = graphic.height / 2;
-			}
-			else
-			{
-				var graphic = Paths.image('pixelUI/' + skinPixel + skinPostfix, null, false);
-				loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / 5));
-			}
+			var rows = isSustainNote ? 2 : 5;
+			loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / rows));
+			if (isSustainNote) originalHeight = graphic.height / rows;
 
 			var mania = 3;
 			if (PlayState.SONG != null)
@@ -546,6 +541,7 @@ class Note extends FlxSprite
 	 */
 	public static function getNoteStyle(skin:String, ?postfix:String = ''):String
 	{
+		if (PlayState.isPixelStage) skin = NoteSkinStyle.pixelBase(skin);
 		var mode:String = NoteSkinStyle.noteMode();
 		if (mode == NoteSkinStyle.NEW) return NoteSkinStyle.RGB;
 		if (mode == NoteSkinStyle.LEGACY)
@@ -557,7 +553,7 @@ class Note extends FlxSprite
 
 		var actual:String = (postfix == null || postfix.length < 1) ? skin : skin + postfix;
 		// 像素皮肤在磁盘上是 images/pixelUI/noteSkins/...，json 声明 / 自动甄别都要按这个前缀去找
-		var key:String = (PlayState.isPixelStage ? 'pixelUI/' : '') + actual;
+		var key:String = PlayState.isPixelStage ? NoteSkinStyle.pixelKey(actual) : actual;
 
 		var style:String = NoteSkinStyle.declared(key);
 		if (style != null) return style;
@@ -583,35 +579,43 @@ class Note extends FlxSprite
 	// 旧代码用它标记"模组把 NOTE_assets 放在 images 根目录"。现在这属于 legacy 第 2 级，由
 	// NoteSkinStyle.exists 现查，字段保留只为兼容外部 @:privateAccess 引用，恒为 false。
 	static var oldMod:Bool = false;
-	var skinPixel:String; //像素箭头路径（数据保存形式类似于defaultNoteSkin）
 	static var skinPostfix:String = ''; //箭头设置给的后缀
 
 	/**
 	 * 解析并缓存当前要用的音符贴图（基础名，不含 images/ 与 pixelUI/ 前缀）。
 	 *
 	 * texture 为空 —— 走三级回退（getNoteSkinPath）。
-	 * texture 非空 —— 调用方显式指定（note type / 编辑器预览），原样使用，不参与回退。
+	 * texture 非空时优先用调用方指定的贴图。像素贴图缺失时回退到引擎默认贴图。
 	 */
 	public static function reloadPath(texture:String = '', postfix:String = '')
+	{
+		resolveSkinPath(texture, postfix, false);
+	}
+
+	static function resolveSkinPath(texture:String, postfix:String, sustain:Bool):Void
 	{
 		if (texture == null) texture = '';
 		if (postfix == null) postfix = '';
 
 		var currentKey = getLoadDataKey(texture, postfix);
-		if (loadedNote.exists(currentKey)) {
-			skin = loadedNote.get(currentKey).skin;
-			skinPostfix = loadedNote.get(currentKey).skinPostfix;
+		var pixelSustain = PlayState.isPixelStage && sustain;
+		if (pixelSustain) currentKey += '::sustain';
+		var cached = loadedNote.get(currentKey);
+		if (cached != null) {
+			skin = cached.skin;
+			skinPostfix = cached.skinPostfix;
 			return;
 		}
 
-		var pathPixel = PlayState.isPixelStage ? 'pixelUI/' : '';
-
+		if (PlayState.isPixelStage) texture = NoteSkinStyle.pixelBase(texture);
 		skin = (texture.length < 1) ? getNoteSkinPath(postfix) : texture + postfix;
 
 		// 玩家后缀只叠在默认皮肤上（谱面自带 / 引擎旧版图集没有玩家变体）
 		skinPostfix = getNoteSkinPostfix(skin);
 
-		if (!Paths.fileExists('images/' + pathPixel + skin + skinPostfix + '.png', IMAGE)) {
+		var sheet = pixelSustain ? skin + 'ENDS' : skin;
+		if (!NoteSkinStyle.exists(sheet + skinPostfix)) {
+			if (PlayState.isPixelStage && (skinPostfix.length == 0 || !NoteSkinStyle.exists(sheet))) skin = initSkin;
 			skinPostfix = '';
 		}
 
@@ -634,9 +638,9 @@ class Note extends FlxSprite
 		if (mode == NoteSkinStyle.NEW) return defaultNoteSkin + postfix;
 
 		var chartSkin:String = (PlayState.SONG != null) ? PlayState.SONG.arrowSkin : null;
-		if (NoteSkinStyle.exists(chartSkin)) return chartSkin;
+		if (NoteSkinStyle.exists(chartSkin)) return PlayState.isPixelStage ? NoteSkinStyle.pixelBase(chartSkin) : chartSkin;
 
-		if (mode == NoteSkinStyle.LEGACY && NoteSkinStyle.exists(NoteSkinStyle.LEGACY_NOTE_SKIN, false))
+		if (mode == NoteSkinStyle.LEGACY && NoteSkinStyle.exists(NoteSkinStyle.LEGACY_NOTE_SKIN))
 			return NoteSkinStyle.LEGACY_NOTE_SKIN;
 
 		return defaultNoteSkin + postfix;
@@ -654,7 +658,9 @@ class Note extends FlxSprite
 	public static function getLoadDataKey(texture:String, postfix:String):String
 	{
 		// 解析结果随 noteSystem 三态变化，缓存 key 必须带上模式，否则切完设置会读到旧皮肤的缓存
-		return '${texture}::${postfix}::${NoteSkinStyle.noteMode()}';
+		if (PlayState.isPixelStage) texture = NoteSkinStyle.pixelBase(texture);
+		var key = '${texture}::${postfix}::${NoteSkinStyle.noteMode()}';
+		return PlayState.isPixelStage ? key + '::pixel' : key;
 	}
 
 	function loadNoteAnims()
@@ -886,7 +892,7 @@ class Note extends FlxSprite
 		oldMod = false;
 		reloadPath();
 
-		addSkinCache(skin + skinPostfix);
+		if (!PlayState.isPixelStage) addSkinCache(skin + skinPostfix);
 
 		if (target != null) {
 			follow = target;

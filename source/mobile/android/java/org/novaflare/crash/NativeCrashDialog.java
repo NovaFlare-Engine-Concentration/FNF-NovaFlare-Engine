@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -19,7 +20,7 @@ public final class NativeCrashDialog
 {
 	private NativeCrashDialog() {}
 
-	public static boolean showAndWait(final String detail)
+	public static boolean showAndWait(final byte[] detail)
 	{
 		final Activity activity = Extension.mainActivity;
 		if (activity == null || activity.isFinishing())
@@ -27,9 +28,9 @@ public final class NativeCrashDialog
 
 		final CountDownLatch dismissed = new CountDownLatch(1);
 		final AtomicBoolean confirmed = new AtomicBoolean(false);
-		final String message = (detail == null || detail.length() == 0)
-			? "错误信息已保存至 crash 文件夹。\nError information was saved to the crash folder."
-			: detail;
+		final String message = (detail == null || detail.length == 0)
+			? "游戏发生错误。\nThe game encountered an error."
+			: new String(detail, StandardCharsets.UTF_8);
 
 		try
 		{

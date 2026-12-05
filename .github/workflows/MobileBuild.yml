@@ -5,6 +5,9 @@ on:
       release_commit:
         type: string
         required: false
+      use_release_dependencies:
+        type: boolean
+        default: false
       dependencies_to_update:
         description: '输入 "all" 更新所有haxelib, 或指定库名 (e.g. "lime,openfl")不输入即不给haxelib做任何更新'
         required: false
@@ -44,7 +47,13 @@ jobs:
         uses: actions/checkout@main
         with:
           ref: ${{ inputs.release_commit }}
-        
+
+      - name: Prepare frozen Haxe dependencies
+        uses: ./.github/actions/hmm-dependencies
+        with:
+          artifact-name: hmm-android
+          use-release-dependencies: ${{ inputs.use_release_dependencies }}
+
       - name: Setup Android NDK
         uses: nttld/setup-ndk@main
         id: setup-ndk
@@ -103,12 +112,6 @@ jobs:
           haxelib setup ~/haxelib
           haxelib --global git hmm https://github.com/NovaFlare-Engine-haxelib/hmm-3.1.0 70aca779a9d374a6e6b83c18715a3991a147ca37 --skip-dependencies --quiet
           haxelib --global run hmm install
-          # A cached haxelib git checkout can drift to the upstream default
-          # branch even when hmm.json pins a commit. Restore every immutable
-          # dependency plus NovaFlare's compatibility fork before compilation.
-          for library in polymod thx.core thx.semver FlxPartialSound; do
-            haxelib --global run hmm reinstall --force "$library"
-          done
           
           if [ "${{ steps.android_cache.outputs.update_libs }}" == "true" ]; then
             if [ "${{ steps.android_cache.outputs.skip_cache }}" == "true" ]; then
@@ -121,6 +124,7 @@ jobs:
           else
             echo "使用缓存，无需安装依赖"
           fi
+          python tools/resolve-hmm.py verify --input hmm.json --repair --global-hmm
 
       - name: Configure Android
         run: |
@@ -177,6 +181,13 @@ jobs:
           path: export/release/android/bin/app/build/outputs/apk/release/android.zip
           if-no-files-found: error
 
+      - name: Upload Android native symbols
+        uses: actions/upload-artifact@main
+        with:
+          name: androidNativeSymbols
+          path: export/release/android/bin/app/build/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/*/libApplicationMain.so
+          if-no-files-found: error
+
       - name: Upload Haxelib Artifact
         uses: actions/upload-artifact@main
         with:
@@ -231,7 +242,13 @@ jobs:
         uses: actions/checkout@main
         with:
           ref: ${{ inputs.release_commit }}
-        
+
+      - name: Prepare frozen Haxe dependencies
+        uses: ./.github/actions/hmm-dependencies
+        with:
+          artifact-name: hmm-ios
+          use-release-dependencies: ${{ inputs.use_release_dependencies }}
+
       - name: Select Xcode 16.4
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -283,10 +300,6 @@ jobs:
           haxelib setup ~/haxelib
           haxelib --global git hmm https://github.com/NovaFlare-Engine-haxelib/hmm-3.1.0 70aca779a9d374a6e6b83c18715a3991a147ca37 --skip-dependencies --quiet
           haxelib --global run hmm install
-          # Restore pinned commits after haxelib has touched cached git clones.
-          for library in polymod thx.core thx.semver FlxPartialSound; do
-            haxelib --global run hmm reinstall --force "$library"
-          done
           
           if [ "${{ steps.ios_cache.outputs.update_libs }}" == "true" ]; then
             if [ "${{ steps.ios_cache.outputs.skip_cache }}" == "true" ]; then
@@ -300,6 +313,7 @@ jobs:
             echo "使用缓存，无需安装依赖"
           fi
 
+          python tools/resolve-hmm.py verify --input hmm.json --repair --global-hmm
           echo "lime revision: $(git -C .haxelib/lime/git rev-parse HEAD)"
           echo "openfl revision: $(git -C .haxelib/openfl/git rev-parse HEAD)"
 

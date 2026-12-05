@@ -1,0 +1,48 @@
+diff --git a/project/src/backend/sdl/SDLApplication.cpp b/project/src/backend/sdl/SDLApplication.cpp
+index 9921f68..998c789 100644
+--- a/project/src/backend/sdl/SDLApplication.cpp
++++ b/project/src/backend/sdl/SDLApplication.cpp
+@@ -290,8 +290,6 @@ namespace lime {
+ 		FrameTimeline::EndUpdate();
+ 		AndroidPerformanceHints::EndUpdate();
+ 
+-		if (!lockRender) TryDispatchRender (framePeriod);
+-
+ 	}
+ 
+ 
+@@ -313,13 +311,13 @@ namespace lime {
+ 			#endif
+ 			if (pending >= pendingLimit) {
+ 				FrameTimeline::RenderBlocked (pending);
+-				if (lockRender && pendingLimit == 1) renderRetryRequested = true;
++				renderRetryRequested = pendingLimit == 1;
+ 				return false;
+ 			}
+ 		}
+ 
+ #ifdef ANDROID
+-		if (renderRetryRequested) {
++		if (lockRender && renderRetryRequested) {
+ 			// A late retry consumes a draw slot. Leave a full period before the next scheduled draw.
+ 			nextRenderCounter = SDL_GetPerformanceCounter () + renderPeriodTicks;
+ 		}
+@@ -374,6 +372,7 @@ namespace lime {
+ 
+ 				AndroidPerformanceHints::SetForeground(false);
+ 				inBackground = true;
++				renderRetryRequested = false;
+ 				SDLWindow::PauseRendering();
+ 
+ 				windowEvent.type = WINDOW_DEACTIVATE;
+@@ -1210,8 +1209,8 @@ void SDLApplication::ProcessTextEvent (SDL_Event* event) {
+ 			now = SDL_GetPerformanceCounter ();
+ 		}
+ 
+-		const bool renderDue = lockRender && now >= nextRenderCounter;
+-		if (renderDue)
++		const bool renderDue = lockRender ? now >= nextRenderCounter : updateDue;
++		if (lockRender && renderDue)
+ 			nextRenderCounter = AdvanceFrameDeadline (nextRenderCounter, renderPeriodTicks, now);
+ 
+ 		if ((renderDue || windowRedrawRequested || renderRetryRequested) &&

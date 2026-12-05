@@ -23,6 +23,7 @@ class Main extends Application
         {name: "coupled", updateRate: 90, drawRate: 30, split: false, vsync: OFF},
         {name: "splitFastDraw", updateRate: 30, drawRate: 120, split: true, vsync: OFF},
         {name: "vsyncOn", updateRate: 120, drawRate: 120, split: true, vsync: ON},
+        {name: "coupledVSync", updateRate: 60, drawRate: 120, split: false, vsync: ON},
         {name: "vsyncOff", updateRate: 120, drawRate: 120, split: true, vsync: OFF}
     ];
 
@@ -108,6 +109,13 @@ class Main extends Application
         if (cadence.vsync == ON)
         {
             require(measuredDraws > 0 && measuredDraws <= expectedDraws * 1.2, '${cadence.name} draw rate was ${measuredDraws}');
+            if (!cadence.split)
+            {
+                final displayRate = window.displayMode.refreshRate;
+                final sustainableRate = displayRate > 0 ? Math.min(displayRate, expectedDraws) : expectedDraws;
+                require(measuredDraws >= sustainableRate * 0.75, 'Coupled VSync draw rate was ${measuredDraws}');
+                require(draws <= updates + 1, 'Coupled VSync drew more than once per update');
+            }
             return;
         }
 

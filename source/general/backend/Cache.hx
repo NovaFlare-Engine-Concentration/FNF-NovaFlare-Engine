@@ -38,6 +38,13 @@ class Cache {
 		localAssetsMutex.release();
 	}
 
+	public static function untrackLocalAsset(key:String):Void
+	{
+		localAssetsMutex.acquire();
+		localTrackedAssets.remove(key);
+		localAssetsMutex.release();
+	}
+
     // define the locally tracked assets
 	public static var localTrackedAssets:Array<String> = [];  //用于列举当前状态的所有资源（包括图形，声音）
 

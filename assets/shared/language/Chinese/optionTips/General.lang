@@ -1,18 +1,16 @@
 General => 常规设置
 
 framerate => 每秒最多更新次数
-scriptUpdateFrameLimit => 关闭时随游戏更新，开启时随实际绘制。
-scriptUpdateRate => 0 随更新模式，正数限制每秒更新次数。
 drawFramerate => 启用独立绘制时生效
 language => 切换语言
 lockRender => 关闭后，绘制随更新执行
-renderThread => 渲染线程分离提升画面帧数
+renderThread => 在独立线程进行绘制
 vsync => 跟随屏幕刷新
 generationalGC => 下次启动生效。
-androidPerformanceHints => 向系统报告帧耗时
+androidPerformanceHints => 帮助安卓调整 CPU 调度
 lowQuality => 低质量模式
 resolution => 游戏画面的分辨率
-colorblindMode => 色盲滤镜模式
+colorblindMode => 色盲滤镜
 antialiasing => 使用抗锯齿，提高图形质量，但性能略有下降
 flashing => 允许可能导致引发癫痫的特效使用
 shaders => 启用着色器

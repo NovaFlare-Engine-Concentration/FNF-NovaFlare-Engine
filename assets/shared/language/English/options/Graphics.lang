@@ -12,6 +12,7 @@ rainbowFPS => Rainbow FPS
 memoryType => Memory Type
 fpsScale => FPS Scale
 fpsDisplayMode => FPS Display Mode
+fpsRefreshInterval => Refresh Interval
 
 
 Watermark => Watermark

@@ -1,0 +1,21 @@
+diff --git a/project/src/graphics/RenderThread.cpp b/project/src/graphics/RenderThread.cpp
+index 72cb4d1..bf94fa4 100644
+--- a/project/src/graphics/RenderThread.cpp
++++ b/project/src/graphics/RenderThread.cpp
+@@ -468,7 +468,6 @@ namespace lime {
+ #ifdef HX_ANDROID
+             AndroidPerformanceHints::BeginWorkerBatch(frame->androidCycle);
+ #endif
+-            RefillGLNames();
+             for (auto& command : frame->commands) {
+                 if (command) command();
+             }
+@@ -528,6 +527,8 @@ namespace lime {
+             FrameMarkNamed("RenderLoop");
+ #endif
+             ReturnFrame(frame);
++            // Replenish after publishing completion and give already queued commands priority.
++            if (running && contextRequested && pendingFrames.empty()) RefillGLNames();
+         }
+ 
+         {

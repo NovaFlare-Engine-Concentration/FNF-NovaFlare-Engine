@@ -1,6 +1,7 @@
 package games.objects;
 
 import flixel.FlxBasic;
+import flixel.graphics.FlxGraphic;
 
 import general.backend.InputFormatter;
 import general.backend.animation.PsychAnimationController;
@@ -78,25 +79,15 @@ class StrumNote extends FlxSprite
 		this.noteData = leData;
 		super(x, y);
 
-		var skin:String = null;
-		var pixelPath:String = PlayState.isPixelStage ? 'pixelUI/' : '';
-
-		if (forceSkin != null && forceSkin.length > 0)
+		var skin:String = forceSkin;
+		if (skin == null || skin.length == 0)
 		{
-			// 编辑器预览：直接指定贴图，绕过谱面 arrowSkin / 玩家皮肤后缀解析
-			skin = pixelPath + forceSkin;
-		}
-		else
-		{
-			// 与 FE 一致：直接用同一套三级回退解析，不依赖 Note 的缓存表
-			var baseSkin:String = Note.getNoteSkinPath();
-			var customSkin:String = baseSkin + Note.getNoteSkinPostfix();
-			if (Paths.fileExists('images/' + customSkin + '.png', IMAGE)) baseSkin = customSkin;
-
-			skin = pixelPath + baseSkin;
+			skin = Note.getNoteSkinPath();
+			var postfix = PlayState.isPixelStage ? Note.getNoteSkinPostfix(skin) : Note.getNoteSkinPostfix();
+			if (postfix.length > 0 && NoteSkinStyle.exists(skin + postfix)) skin += postfix;
 		}
 
-		texture = skin; // Load texture and anims
+		texture = PlayState.isPixelStage ? NoteSkinStyle.pixelKey(skin) : skin;
 		scrollFactor.set();
 
 		playAnim('static');
@@ -104,15 +95,19 @@ class StrumNote extends FlxSprite
 
 	public function reloadNote()
 	{
+		var styleBase:String = texture;
+		var pixelGraphic:FlxGraphic = null;
+		if (PlayState.isPixelStage)
+		{
+			if (!NoteSkinStyle.exists(styleBase)) styleBase = Note.initSkin;
+			pixelGraphic = Paths.image(NoteSkinStyle.pixelKey(styleBase));
+			if (pixelGraphic == null) return;
+		}
+
 		var lastAnim:String = null;
 		if (animation.curAnim != null)
 			lastAnim = animation.curAnim.name;
 
-		// 贴图换了就重新判定着色体系（与 Note 同一套判据）。texture 里带 pixelUI/ 前缀，
-		// getNoteStyle 会自己补前缀，比对前先剥掉，否则会拼成 pixelUI/pixelUI/...
-		var styleBase:String = texture;
-		if (styleBase != null && PlayState.isPixelStage && styleBase.indexOf('pixelUI/') == 0)
-			styleBase = styleBase.substr('pixelUI/'.length);
 		noteStyle = Note.getNoteStyle(styleBase);
 		useRGBShader = (noteStyle != NoteSkinStyle.LEGACY);
 		// auto + 谱面 disableNoteRGB：谱面说啥就是啥，RGB、HSV 都不挂（与 Note.updateNoteShader 同一条规则）
@@ -126,17 +121,9 @@ class StrumNote extends FlxSprite
 
 		if (PlayState.isPixelStage)
 		{
-			loadGraphic(Paths.image(texture));
-			width = width / 4;	//idk
-			height = height / 5;
-			loadGraphic(Paths.image(texture), true, Math.floor(width), Math.floor(height));
-
+			loadGraphic(pixelGraphic, true, Math.floor(pixelGraphic.width / 4), Math.floor(pixelGraphic.height / 5));
 			antialiasing = false;
-
-			antialiasing = false;
-
 			initialWidth = width;
-			//trace(initialWidth);
 
 			var pixelScale:Float = ExtraKeysHandler.instance.data.pixelScales != null && mania < ExtraKeysHandler.instance.data.pixelScales.length ? ExtraKeysHandler.instance.data.pixelScales[mania] : 0.7;
 			setGraphicSize((width * (pixelScale + 0.3)) * PlayState.daPixelZoom);

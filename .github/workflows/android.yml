@@ -21,6 +21,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@main
 
+      - name: Prepare frozen Haxe dependencies
+        uses: ./.github/actions/hmm-dependencies
+        with:
+          artifact-name: hmm-android-legacy
+
       - name: Setup Android NDK
         uses: nttld/setup-ndk@main
         id: setup-ndk
@@ -59,6 +64,7 @@ jobs:
           haxelib setup ~/haxelib
           haxelib git hmm https://github.com/NovaFlare-Engine-haxelib/hmm-3.1.0 70aca779a9d374a6e6b83c18715a3991a147ca37 --skip-dependencies
           haxelib run hmm install
+          python tools/resolve-hmm.py verify --input hmm.json --repair
 
       - name: Create Version Tag
         run: echo "${{github.run_id}}" > VERSION
@@ -99,4 +105,11 @@ jobs:
         with:
           name: androidBuild
           path: export/release/android/bin/app/build/outputs/apk/release/*.apk
+
+      - name: Upload Android native symbols
+        uses: actions/upload-artifact@main
+        with:
+          name: androidNativeSymbols
+          path: export/release/android/bin/app/build/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/*/libApplicationMain.so
+          if-no-files-found: error
         

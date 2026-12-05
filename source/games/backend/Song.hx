@@ -7,6 +7,15 @@ import openfl.utils.Assets;
 import games.backend.Section;
 import games.objects.Note;
 
+typedef PreparedEventChart =
+{
+	final path:String;
+	final source:Null<String>;
+	final fileVersion:Null<sys.FileStat>;
+	final chart:SwagSong;
+	final format:Null<String>;
+}
+
 typedef SwagSong =
 {
 	var song:String;
@@ -264,17 +273,16 @@ class Song
 	{
 		if (folder == null)
 			folder = jsonInput;
-		PlayState.SONG = getChart(jsonInput, folder);
+		final path = resolveChartPath(jsonInput, folder);
+		PlayState.SONG = readChart(path, true);
 		loadedSongName = folder;
-		chartPath = _lastPath;
+		chartPath = path;
 		#if windows
 		chartPath = chartPath.replace('/', '\\');
 		#end
 		StageData.loadDirectory(PlayState.SONG);
 		return PlayState.SONG;
 	}
-
-	static var _lastPath:String;
 
 	/**
 	 * 读取并解析一份谱面 JSON。
@@ -287,22 +295,76 @@ class Song
 	 */
 	public static function getChart(jsonInput:String, ?folder:String, ?isSidecar:Bool = false):SwagSong
 	{
-		if (folder == null)
-			folder = jsonInput;
-		var rawData:String = null;
+		final path = resolveChartPath(jsonInput, folder == null ? jsonInput : folder);
+		return readChart(path, !isSidecar);
+	}
 
-		var formattedFolder:String = Paths.formatToSongPath(folder);
-		var formattedSong:String = Paths.formatToSongPath(jsonInput);
-		_lastPath = Paths.json('$formattedFolder/$formattedSong');
+	public static function prepareEventChart(folder:String):PreparedEventChart
+	{
+		final path = resolveChartPath('events', folder);
+		final startedAt = Date.now().getTime();
+		final beforeRead = eventFileVersion(path);
+		final source = readChartSource(path, true);
+		// HXCPP's stat timestamps are in whole seconds. Recent writes need a content check.
+		final fileVersion = source != null && beforeRead != null && startedAt - beforeRead.mtime.getTime() >= 2000
+			&& matchesEventFileVersion(beforeRead, eventFileVersion(path)) ? beforeRead : null;
+		var format:Null<String> = null;
+		final chart = source == null ? null : parseChart(source, false, value -> format = value);
+		return {path: path, source: source, fileVersion: fileVersion, chart: chart, format: format};
+	}
 
+	public static function getEventChart(folder:String, ?prepared:PreparedEventChart):SwagSong
+	{
+		final path = resolveChartPath('events', folder);
+		final samePath = prepared != null && prepared.path == path;
+		final unchangedFile = samePath && prepared.fileVersion != null && matchesEventFileVersion(prepared.fileVersion, eventFileVersion(path));
+		final source = unchangedFile ? prepared.source : readChartSource(path, true);
+		if (samePath && prepared.source == source)
+		{
+			if (prepared.format != null) detectedFormat = prepared.format;
+			return prepared.chart;
+		}
+		return source == null ? null : parseChart(source, false);
+	}
+
+	static function eventFileVersion(path:String):Null<sys.FileStat>
+	{
 		#if MODS_ALLOWED
-		if (FileSystem.exists(_lastPath))
-			rawData = File.getContent(_lastPath);
-		else
+		try
+		{
+			final version = FileSystem.stat(path);
+			if (version != null && (version.mode & 0xF000) == 0x8000 && version.mtime.getTime() > 0) return version;
+		}
+		catch (error:haxe.Exception) {}
 		#end
-		rawData = Assets.getText(_lastPath);
+		return null;
+	}
 
-		return rawData != null ? parseJSON(rawData, jsonInput, 'psych_v1', !isSidecar) : null;
+	static function matchesEventFileVersion(previous:sys.FileStat, current:Null<sys.FileStat>):Bool
+	{
+		return current != null && previous.size == current.size && previous.dev == current.dev && previous.ino == current.ino
+			&& previous.mtime.getTime() == current.mtime.getTime() && previous.ctime.getTime() == current.ctime.getTime();
+	}
+
+	static function resolveChartPath(song:String, folder:String):String
+	{
+		final formattedFolder = Paths.formatToSongPath(folder);
+		final formattedSong = Paths.formatToSongPath(song);
+		return Paths.json('$formattedFolder/$formattedSong');
+	}
+
+	static function readChart(path:String, writeGlobalVersion:Bool):SwagSong
+	{
+		final source = readChartSource(path);
+		return source == null ? null : parseChart(source, writeGlobalVersion);
+	}
+
+	static function readChartSource(path:String, optional:Bool = false):Null<String>
+	{
+		#if MODS_ALLOWED
+		if (FileSystem.exists(path)) return File.getContent(path);
+		#end
+		return !optional || Assets.exists(path, TEXT) ? Assets.getText(path) : null;
 	}
 
 	/**
@@ -311,6 +373,11 @@ class Song
 	 */
 	public static function parseJSON(rawData:String, ?nameForError:String = null, ?convertTo:String = 'psych_v1',
 			?writeGlobalVersion:Bool = true):SwagSong
+	{
+		return parseChart(rawData, writeGlobalVersion);
+	}
+
+	static function parseChart(rawData:String, writeGlobalVersion:Bool, ?onDetectedFormat:String->Void):SwagSong
 	{
 		var parsedJson:Dynamic = Json.parse(rawData);
 		var rootFormat:Dynamic = Reflect.field(parsedJson, 'format');
@@ -333,10 +400,12 @@ class Song
 			if (formatFamily != null)
 				songJson.format = cast rootFormat;
 		}
-		detectedFormat = formatFamily != null ? formatFamily : (hasWrapper ? 'Pe-0.7.3' : 'Pe-1.0.x');
+		final format = formatFamily != null ? formatFamily : (hasWrapper ? 'Pe-0.7.3' : 'Pe-1.0.x');
+		detectedFormat = format;
+		if (onDetectedFormat != null) onDetectedFormat(format);
 		if (formatFamily == null && (!Std.isOfType(fmt, String) || fmt == ''))
-			songJson.format = detectedFormat;
-		var absoluteLanes = detectedFormat == 'Pe-1.0.x';
+			songJson.format = format;
+		var absoluteLanes = format == 'Pe-1.0.x';
 
 		// Auto-detect engine version from chart format, or use forced override
 		// Both engines are supported natively at runtime (PlayState interprets notes accordingly)
