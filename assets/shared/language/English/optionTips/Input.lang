@@ -7,6 +7,7 @@ TouchMain => Touch-Main
 
 needMobileControl => Touch control support
 controlsAlpha => Control alpha
+chartEditorPadSize => Side length in pixels of the chart editor's on-screen buttons. Smaller values leave more room for the chart grid. Takes effect the next time you open the editor.
 
 
 TouchGame => Touch-Game

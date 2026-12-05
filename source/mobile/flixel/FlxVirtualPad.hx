@@ -37,6 +37,7 @@ class FlxVirtualPad extends FlxMobileInputManager
 	public var buttonE:FlxButton;
 	public var buttonF:FlxButton;
 	public var buttonG:FlxButton;
+	public var buttonH:FlxButton;
 	public var buttonS:FlxButton;
 	public var buttonV:FlxButton;
 	public var buttonX:FlxButton;
@@ -61,6 +62,11 @@ class FlxVirtualPad extends FlxMobileInputManager
 
 		var BTN_W:Int = 120;
 		var BTN_H:Int = 120;
+		// 谱面编辑器动作键 12 个，且中间要留给谱面网格，按钮尺寸走设置项（谱面编辑器按键大小）。
+		// CHART_EDITOR 的全部坐标都由这个值推导。
+		var CHART_BTN:Int = (ClientPrefs.data != null) ? Std.int(ClientPrefs.data.chartEditorPadSize) : 96;
+		if (CHART_BTN < 64) CHART_BTN = 64;
+		else if (CHART_BTN > 120) CHART_BTN = 120;
 
 		switch (DPad)
 		{
@@ -237,6 +243,34 @@ class FlxVirtualPad extends FlxMobileInputManager
 				add(buttonB = createButton(FlxG.width - 258, FlxG.height - 135, BTN_W, BTN_H, 'b', keybindSet('back'), 0xFFCB00));
 				add(buttonZ = createButton(FlxG.width - 132, FlxG.height - 255, BTN_W, BTN_H, 'z', null, 0xCCB98E));
 				add(buttonA = createButton(FlxG.width - 132, FlxG.height - 135, BTN_W, BTN_H, 'a', keybindSet('accept'), 0xFF0000));
+			case CHART_EDITOR: // 谱面编辑器：D-Pad + 中左 sustain 对 + 右下四列动作键 + 右上 F/G，坐标全部按 CHART_BTN 推导
+				var s:Int = CHART_BTN;
+				var gap:Int = 6;
+				var step:Int = s + gap;
+				var colR:Float = FlxG.width - 15 - s;
+				var rowB:Float = FlxG.height - 15 - s;
+				var rowT:Float = rowB - step;
+				var rowUp:Float = rowT - step;
+				var sustainX:Float = step * 2;
+
+				add(buttonUp = createButton(step / 2, rowUp, s, s, 'up', keybindSet('ui_up'), 0xFF12FA05));
+				add(buttonLeft = createButton(0, rowT, s, s, 'left', keybindSet('ui_left'), 0xFFC24B99));
+				add(buttonRight = createButton(step, rowT, s, s, 'right', keybindSet('ui_right'), 0xFFF9393F));
+				add(buttonDown = createButton(step / 2, rowB, s, s, 'down', keybindSet('ui_down'), 0xFF00FFFF));
+
+				add(buttonUp2 = createButton(sustainX, rowT, s, s, 'up', null, 0xFF12FA05));
+				add(buttonDown2 = createButton(sustainX, rowB, s, s, 'down', null, 0xFF00FFFF));
+
+				add(buttonV = createButton(colR - step * 3, rowT, s, s, 'v', null, 0x49A9B2));
+				add(buttonD = createButton(colR - step * 3, rowB, s, s, 'd', null, 0x0078FF));
+				add(buttonX = createButton(colR - step * 2, rowT, s, s, 'x', null, 0x99062D));
+				add(buttonZ = createButton(colR - step * 2, rowB, s, s, 'z', null, 0xCCB98E));
+				add(buttonY = createButton(colR - step, rowT, s, s, 'y', null, 0x4A35B9));
+				add(buttonC = createButton(colR - step, rowB, s, s, 'c', null, 0x44FF00));
+				add(buttonH = createButton(colR, rowT, s, s, 'h', null, 0xF3A505));
+				add(buttonA = createButton(colR, rowB, s, s, 'a', keybindSet('accept'), 0xFF0000));
+				add(buttonF = createButton(colR - step, rowUp, s, s, 'f', null, 0xB1FC00));
+				add(buttonG = createButton(colR, rowUp, s, s, 'g', null, 0xFF009D));
 			case CHARACTER_EDITOR:
 				add(buttonV = createButton(FlxG.width - 510, FlxG.height - 255, BTN_W, BTN_H, 'v', null, 0x49A9B2));
 				add(buttonD = createButton(FlxG.width - 510, FlxG.height - 135, BTN_W, BTN_H, 'd', null, 0x0078FF));
@@ -383,6 +417,7 @@ class FlxVirtualPad extends FlxMobileInputManager
 		buttonE = FlxDestroyUtil.destroy(buttonE);
 		buttonF = FlxDestroyUtil.destroy(buttonF);
 		buttonG = FlxDestroyUtil.destroy(buttonG);
+		buttonH = FlxDestroyUtil.destroy(buttonH);
 		buttonS = FlxDestroyUtil.destroy(buttonS);
 		buttonV = FlxDestroyUtil.destroy(buttonV);
 		buttonX = FlxDestroyUtil.destroy(buttonX);

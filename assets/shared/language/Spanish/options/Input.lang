@@ -6,6 +6,7 @@ TouchMain => Controles táctiles del menú
 
 needMobileControl => Activar controles móviles
 controlsAlpha => Opacidad de los controles
+chartEditorPadSize => Tamaño de botones del editor de charts
 
 TouchGame => Controles táctiles de la partida
 

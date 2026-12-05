@@ -12,6 +12,7 @@ typedef MenuCharacterFile =
 	var idle_anim:String;
 	var confirm_anim:String;
 	var flipX:Bool;
+	@:optional var antialiasing:Null<Bool>;
 }
 
 class MenuCharacter extends FlxSprite
@@ -87,6 +88,7 @@ class MenuCharacter extends FlxSprite
 				}
 
 				flipX = (charFile.flipX == true);
+				antialiasing = (charFile.antialiasing != false && ClientPrefs.data.antialiasing);
 
 				if (charFile.scale != 1)
 				{

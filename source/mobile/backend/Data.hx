@@ -53,6 +53,7 @@ enum FlxActionMode
 	controlExtend;
 	OptionStateC;
 	ChartingStateC;
+	CHART_EDITOR;
 	CHARACTER_EDITOR;
 	DIALOGUE_PORTRAIT;
 	MENU_CHARACTER;

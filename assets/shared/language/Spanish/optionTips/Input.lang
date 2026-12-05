@@ -5,6 +5,7 @@ ControlsSubState => Configuración de controles
 TouchMain => Controles táctiles del menú
 needMobileControl => Activa los controles táctiles.
 controlsAlpha => Opacidad de los controles.
+chartEditorPadSize => Longitud del lado en píxeles de los botones del editor de charts. Los valores más pequeños dejan más espacio para la cuadrícula. Se aplica al volver a abrir el editor.
 
 TouchGame => Controles táctiles de la partida
 MobileControlSelectSubState => Tipo de controles.

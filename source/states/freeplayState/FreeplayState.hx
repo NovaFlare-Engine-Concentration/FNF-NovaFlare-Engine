@@ -107,6 +107,7 @@ class FreeplayState extends MusicBeatState
 	var detailMapper:FlxText;
 
 	var noteData:DataDis;
+	var normalNoteData:DataDis;
 	var holdNoteData:DataDis;
 	var speedData:DataDis;
 	var keyCountData:DataDis;
@@ -333,21 +334,26 @@ class FreeplayState extends MusicBeatState
 		add(detailMapper);
 
 
-		noteData = new DataDis(10, detailRect.bg3.y + 5, 120, 5, 'Notes', 0, 100, 0);
+		noteData = new DataDis(10, detailRect.bg3.y + 5, 100, 5, Language.get('totalNotes', 'freeplay'), 0, 100, 0);
 		noteData.camera = camAfter;
 		noteData.allowTweenDecimal = noteData.allowDecimal = false;
 		add(noteData);
 
-		holdNoteData = new DataDis(noteData.x + noteData.lineDis.width * 1.2, detailRect.bg3.y + 8, 120, 5, 'Hold Notes', 0, 100, 0);
+		normalNoteData = new DataDis(noteData.x + noteData.lineDis.width * 1.2, detailRect.bg3.y + 5, 100, 5, Language.get('normalNotes', 'freeplay'), 0, 100, 0);
+		normalNoteData.camera = camAfter;
+		normalNoteData.allowTweenDecimal = normalNoteData.allowDecimal = false;
+		add(normalNoteData);
+
+		holdNoteData = new DataDis(normalNoteData.x + normalNoteData.lineDis.width * 1.2, detailRect.bg3.y + 5, 100, 5, Language.get('holdNotes', 'freeplay'), 0, 100, 0);
 		holdNoteData.camera = camAfter;
 		holdNoteData.allowTweenDecimal = holdNoteData.allowDecimal = false;
 		add(holdNoteData);
 
-		speedData = new DataDis(holdNoteData.x + holdNoteData.lineDis.width * 1.2, detailRect.bg3.y + 8, 120, 5, 'Speed', 0, 4, 0);
+		speedData = new DataDis(holdNoteData.x + holdNoteData.lineDis.width * 1.2, detailRect.bg3.y + 5, 100, 5, Language.get('speed', 'freeplay'), 0, 4, 0);
 		speedData.camera = camAfter;
 		add(speedData);
 
-		keyCountData = new DataDis(speedData.x + speedData.lineDis.width * 1.2, detailRect.bg3.y + 8, 120, 5, 'Key count', 0, 9, 0);
+		keyCountData = new DataDis(speedData.x + speedData.lineDis.width * 1.2, detailRect.bg3.y + 5, 100, 5, Language.get('keyCount', 'freeplay'), 0, 9, 0);
 		keyCountData.camera = camAfter;
 		keyCountData.allowTweenDecimal = keyCountData.allowDecimal = false;
 		add(keyCountData);
@@ -381,7 +387,7 @@ class FreeplayState extends MusicBeatState
 
 				//////////////////////////////////////////////////////////////////////////////////////////
 
-		replayTitleText = new FlxText(replayStartX, replayStartY - 50, 300, 'Local Replays', 18);
+		replayTitleText = new FlxText(replayStartX, replayStartY - 50, 300, Language.get('localReplays', 'freeplay'), 18);
 		replayTitleText.setFormat(Paths.font(Language.get('fontName', 'main') + '.ttf'), 18, 0xFFFFFFFF, LEFT);
 		replayTitleText.borderStyle = NONE;
 		replayTitleText.antialiasing = ClientPrefs.data.antialiasing;
@@ -389,10 +395,10 @@ class FreeplayState extends MusicBeatState
 		add(replayTitleText);
 
 		var sortModes:Array<{label:String, mode:ReplaySortMode}> = [
-			{label: 'Date', mode: DATE_DESC},
-			{label: 'Score', mode: SCORE_DESC},
-			{label: 'Acc', mode: ACC_DESC},
-			{label: 'Combo', mode: COMBO_DESC},
+			{label: Language.get('sortDate', 'freeplay'), mode: DATE_DESC},
+			{label: Language.get('sortScore', 'freeplay'), mode: SCORE_DESC},
+			{label: Language.get('sortAcc', 'freeplay'), mode: ACC_DESC},
+			{label: Language.get('sortCombo', 'freeplay'), mode: COMBO_DESC},
 		];
 		for (i in 0...sortModes.length)
 		{
@@ -424,7 +430,7 @@ class FreeplayState extends MusicBeatState
 		replaySortText.cameras = [camReplay];
 		add(replaySortText);
 
-		replayNoDataText = new FlxText(replayStartX, replayStartY + 10, ReplayRect.fixWidth, 'No replays found', 16);
+		replayNoDataText = new FlxText(replayStartX, replayStartY + 10, ReplayRect.fixWidth, Language.get('noReplaysFound', 'freeplay'), 16);
 		replayNoDataText.setFormat(Paths.font(Language.get('fontName', 'main') + '.ttf'), 16, 0x55FFFFFF, CENTER);
 		replayNoDataText.borderStyle = NONE;
 		replayNoDataText.antialiasing = ClientPrefs.data.antialiasing;
@@ -456,7 +462,7 @@ class FreeplayState extends MusicBeatState
 		searchButton.cameras = [camAfter];
 		searchButton.onSearchChange = startSearch;
 
-		noMatchText = new FlxText(searchButton.x, searchButton.y + searchButton.height + 15, 0, 'No songs matched', 24);
+		noMatchText = new FlxText(searchButton.x, searchButton.y + searchButton.height + 15, 0, Language.get('noSongsMatched', 'freeplay'), 24);
 		noMatchText.setFormat(Paths.font(Language.get('fontName', 'main') + '.ttf'), 24, 0xFFFFFFFF, LEFT, FlxTextBorderStyle.OUTLINE, 0xFFFFFFFF);
 		noMatchText.borderStyle = NONE;
 		noMatchText.antialiasing = ClientPrefs.data.antialiasing;
@@ -471,7 +477,7 @@ class FreeplayState extends MusicBeatState
 		searchCountText.antialiasing = ClientPrefs.data.antialiasing;
 		searchCountText.cameras = [camAfter];
 		searchCountText.visible = true;
-		searchCountText.text = '${songGroup.length} charts';
+		searchCountText.text = Language.getPhrase('chartsFound', '{1} charts', [songGroup.length]);
 		add(searchCountText);
 
 		//////////////////////////////////////////////////////////////////////////////////////////
@@ -879,13 +885,14 @@ class FreeplayState extends MusicBeatState
 		detailSongName.text = selectedRect.songNameSt;
 		detailMusican.text = selectedRect.songMusican;
 		detailPlayText.text = Std.string(Highscore.getPlayCount(selectedRect.songNameSt, difficulty));
-		detailBpmText.text = Std.string(song.bpm);
-		detailMapper.text = 'Rate ' + Std.string(diffCalc) + ' mapped by ' + charter;
+		detailBpmText.text = formatBpmText(song);
+		detailMapper.text = Language.getPhrase('mapperLine', 'Rate {1} mapped by {2}', [Std.string(diffCalc), charter]);
 		detailMapper.color = detailRate.getColorByValue(diffCalc / 10);
 		detailRate.setRate(diffCalc);
 
 		BackendThread.run(function():Void {
 			var noteCount:Int = 0;
+			var normalNoteCount:Int = 0;
 			var holdNoteCount:Int = 0;
 			if (song != null && song.notes != null) {
 				for (sec in song.notes) {
@@ -904,6 +911,7 @@ class FreeplayState extends MusicBeatState
 						if (isPlayerSide) {
 							noteCount++;
 							if (isHold) holdNoteCount++;
+							else normalNoteCount++;
 						}
 					}
 				}
@@ -914,9 +922,10 @@ class FreeplayState extends MusicBeatState
 			MainLoop.runInMainThread(function():Void
 			{
 				if (!isDetailRequestCurrent(requestId, selected, difficulty)
-					|| noteData == null || holdNoteData == null || speedData == null
+					|| noteData == null || normalNoteData == null || holdNoteData == null || speedData == null
 					|| keyCountData == null) return;
 				noteData.chanegData(noteCount);
+				normalNoteData.chanegData(normalNoteCount);
 				holdNoteData.chanegData(holdNoteCount);
 				speedData.chanegData(speedValue);
 				keyCountData.chanegData(keyCountValue);
@@ -927,6 +936,38 @@ class FreeplayState extends MusicBeatState
 
 		if (difficulty >= 0 && difficulty < Difficulty.list.length)
 			loadReplaysForCurrentSong();
+	}
+
+	// 变速谱面显示 最低~最高(谱面bpm)，无变速时只显示谱面 bpm。
+	// 基础 bpm 也参与 min/max：谱面以 song.bpm 起步，中途 changeBPM 段切到别的值，
+	// 区间要覆盖实际出现过的所有速度，只取变速段会漏掉起步速度。
+	function formatBpmText(song:SwagSong):String
+	{
+		if (song == null) return 'N/A';
+
+		var baseBpm:Float = song.bpm;
+		var minBpm:Float = baseBpm;
+		var maxBpm:Float = baseBpm;
+		if (song.notes != null)
+		{
+			for (sec in song.notes)
+			{
+				if (sec == null || sec.changeBPM != true) continue;
+				var secBpm:Null<Float> = sec.bpm;
+				if (secBpm == null || secBpm <= 0) continue;
+				if (secBpm < minBpm) minBpm = secBpm;
+				if (secBpm > maxBpm) maxBpm = secBpm;
+			}
+		}
+
+		if (minBpm >= maxBpm) return formatBpmValue(baseBpm);
+		return formatBpmValue(minBpm) + '~' + formatBpmValue(maxBpm) + '(' + formatBpmValue(baseBpm) + ')';
+	}
+
+	inline function formatBpmValue(bpm:Float):String
+	{
+		var rounded:Int = Math.round(bpm);
+		return (Math.abs(bpm - rounded) < 0.001) ? Std.string(rounded) : Std.string(bpm);
 	}
 
 	var allowPlayMusic:Bool = true;
@@ -1075,8 +1116,9 @@ class FreeplayState extends MusicBeatState
 		detailSongName.text = 'N/A';
 		detailMusican.text = 'N/A';
 		detailBpmText.text = 'N/A';
-		detailMapper.text = 'No Chart Found';
+		detailMapper.text = Language.get('noChartFound', 'freeplay');
 		noteData.chanegData(0);
+		normalNoteData.chanegData(0);
 		holdNoteData.chanegData(0);
 		speedData.chanegData(0);
 		keyCountData.chanegData(0);
@@ -1313,10 +1355,10 @@ class FreeplayState extends MusicBeatState
 	function updateSortBtnColors()
 	{
 		var sortModes:Array<{label:String, mode:ReplaySortMode}> = [
-			{label: 'Date', mode: DATE_DESC},
-			{label: 'Score', mode: SCORE_DESC},
-			{label: 'Acc', mode: ACC_DESC},
-			{label: 'Combo', mode: COMBO_DESC},
+			{label: Language.get('sortDate', 'freeplay'), mode: DATE_DESC},
+			{label: Language.get('sortScore', 'freeplay'), mode: SCORE_DESC},
+			{label: Language.get('sortAcc', 'freeplay'), mode: ACC_DESC},
+			{label: Language.get('sortCombo', 'freeplay'), mode: COMBO_DESC},
 		];
 		for (i in 0...replaySortBtn.length)
 		{
@@ -1362,14 +1404,14 @@ class FreeplayState extends MusicBeatState
 	{
 		var label:String = switch (replaySortMode)
 		{
-			case DATE_DESC: 'Sort: Date (Newest)';
-			case DATE_ASC: 'Sort: Date (Oldest)';
-			case SCORE_DESC: 'Sort: Score (High)';
-			case SCORE_ASC: 'Sort: Score (Low)';
-			case ACC_DESC: 'Sort: Accuracy (High)';
-			case ACC_ASC: 'Sort: Accuracy (Low)';
-			case COMBO_DESC: 'Sort: Combo (High)';
-			case COMBO_ASC: 'Sort: Combo (Low)';
+			case DATE_DESC: Language.get('sortByDateDesc', 'freeplay');
+			case DATE_ASC: Language.get('sortByDateAsc', 'freeplay');
+			case SCORE_DESC: Language.get('sortByScoreDesc', 'freeplay');
+			case SCORE_ASC: Language.get('sortByScoreAsc', 'freeplay');
+			case ACC_DESC: Language.get('sortByAccDesc', 'freeplay');
+			case ACC_ASC: Language.get('sortByAccAsc', 'freeplay');
+			case COMBO_DESC: Language.get('sortByComboDesc', 'freeplay');
+			case COMBO_ASC: Language.get('sortByComboAsc', 'freeplay');
 		}
 		if (replaySortText != null)
 			replaySortText.text = label;
@@ -1595,7 +1637,7 @@ class FreeplayState extends MusicBeatState
 			{
 				song.searchMatch = true;
 			}
-			searchCountText.text = '${songGroup.length} charts';
+			searchCountText.text = Language.getPhrase('chartsFound', '{1} charts', [songGroup.length]);
 			searchCountText.visible = true;
 			scrollSelectedSong(true);
 			return;

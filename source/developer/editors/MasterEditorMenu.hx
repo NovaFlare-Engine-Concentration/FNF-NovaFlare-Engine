@@ -119,7 +119,7 @@ class MasterEditorMenu extends MusicBeatState
 				case 'Chart Editor': // felt it would be cool maybe
 					MusicBeatState.switchState(new developer.editors.psych104.Psych104ChartingState());
 				case 'Character Editor':
-					MusicBeatState.switchState(new CharacterEditorState(Character.DEFAULT_CHARACTER));
+					MusicBeatState.switchState(new CharacterEditorState(Character.DEFAULT_CHARACTER, false));
 				case 'Stage Editor':
 					MusicBeatState.switchState(new StageEditorState());
 				case 'Week Editor':

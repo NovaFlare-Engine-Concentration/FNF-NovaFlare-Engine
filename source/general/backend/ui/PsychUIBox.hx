@@ -103,6 +103,7 @@ class PsychUIBox extends FlxSpriteGroup
 				tab.text.scrollFactor.set(scrollFactor.x, scrollFactor.y);
 		}
 
+		var ignoreTabUpdate:Bool = false;
 		if (forceCheckNext || FlxG.mouse.justMoved || FlxG.mouse.justPressed || FlxG.mouse.justReleased)
 		{
 			forceCheckNext = false;
@@ -116,6 +117,7 @@ class PsychUIBox extends FlxSpriteGroup
 
 					if (FlxG.mouse.justReleased && !dragged && canMinimize && _lastClick < 0.15 && selectedTab == tab && _lastTab == selectedTab)
 					{
+						ignoreTabUpdate = true;
 						isMinimized = !isMinimized;
 						_lastClick = 0;
 						// trace('do minimize: $isMinimized');
@@ -127,7 +129,10 @@ class PsychUIBox extends FlxSpriteGroup
 						dragOrigin.set(x, y);
 						mouse.getViewPosition(camera, pressOrigin);
 						if (selectedTab != tab)
+						{
 							isMinimized = false;
+							ignoreTabUpdate = true;
+						}
 						_lastTab = selectedTab;
 						selectedTab = tab;
 						_lastClick = 0;
@@ -138,15 +143,28 @@ class PsychUIBox extends FlxSpriteGroup
 						continue;
 				}
 
-				var style:UIStyleData = (selectedTab == tab) ? selectedStyle : unselectedStyle;
+				// 收起状态下没有展开的页签内容，不亮任何页签（104 原版行为）
+				var style:UIStyleData = (selectedTab == tab && !isMinimized) ? selectedStyle : unselectedStyle;
 				tab.color = style.bgColor;
 				tab.alpha = style.bgAlpha;
 				tab.text.color = style.textColor;
 			}
 		}
 
-		if (selectedTab != null && !isMinimized)
+		if (ignoreTabUpdate)
+		{
+			if (broadcastBoxEvent)
+				PsychUIEventHandler.event(MINIMIZE_EVENT, this);
+		}
+		else if (selectedTab != null && !isMinimized)
 			selectedTab.updateMenu(this, elapsed);
+
+		if (minimizeOnFocusLost && FlxG.mouse.justPressed && !isMinimized && !FlxG.mouse.overlaps(bg, camera))
+		{
+			isMinimized = true;
+			if (broadcastBoxEvent)
+				PsychUIEventHandler.event(MINIMIZE_EVENT, this);
+		}
 	}
 
 	function updateDrag():Void
@@ -292,6 +310,7 @@ class PsychUIBox extends FlxSpriteGroup
 		{
 			bg.scale.y = tabHeight + 20;
 			bg.updateHitbox();
+			selectedTab = null;
 		}
 		return (isMinimized = v);
 	}
