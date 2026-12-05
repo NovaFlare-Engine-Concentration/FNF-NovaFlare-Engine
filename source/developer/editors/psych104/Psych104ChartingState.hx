@@ -51,6 +51,11 @@ private typedef NotePress = {
 	var gridY:Float;
 	var touchId:Null<Int>;
 	var dragged:Bool;
+	// 触摸长按手势（移植自 FE Mobile 谱面编辑器）：
+	// holdTime 记录按住时长，wasSelected 记录按下时这根 note 是否已在选中集里
+	// （已在选中集里 = 按住不动超过 SUSTAIN_HOLD_TIME 就升级成"调 sustain"而不是"移动"）
+	var holdTime:Float;
+	var wasSelected:Bool;
 }
 
 enum abstract UndoAction(String)
@@ -198,6 +203,32 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 	var isMovingNotes:Bool = false;
 	static inline final NOTE_DRAG_DISTANCE:Int = 5;
 	var pendingNotePress:Null<NotePress>;
+
+	// ---- 触摸手势参数（数值取自 FE Mobile 编辑器，手感与原版移动端一致）----
+	static inline final TOUCH_HOLD_TIME:Float = 0.22;      // 按住 note 多久算"进入拖拽"
+	static inline final TOUCH_HOLD_SLOP:Float = 16;        // 长按判定期间允许的手指抖动(px)，超过就取消
+	static inline final SUSTAIN_HOLD_TIME:Float = 0.5;      // 已选中的 note 继续按住多久 → 切"拉 sustain"
+	static inline final DRAG_COMMIT_SLOP:Float = 12;        // 拖拽中位移超过它才算"真的在移动"
+	static inline final PULL_START_SLOP:Float = 10;         // 加完 note 后滑出多远开始画 sustain，防手抖
+
+	// 拖拽态：这一拖是否由触摸长按发起、按之前是否已选中、起点与累计时长
+	var touchDrag:Bool = false;
+	var touchDragWasSelected:Bool = false;
+	var touchDragStartX:Float = 0;
+	var touchDragStartY:Float = 0;
+	var touchDragHoldTime:Float = 0;
+
+	// sustain 长度调整态（长按已选中的 note 升级而来）
+	var sustainMode:Bool = false;
+	var sustainTouchId:Int = -1;
+	var sustainRefY:Float = 0;
+	var sustainOriginals:Map<MetaNote, Float> = new Map();
+
+	// 画完 note 顺势下滑拉 sustain
+	var pullNote:Null<MetaNote> = null;
+	var pullTouchId:Int = -1;
+	var pullStartY:Float = 0;
+	var pullArmed:Bool = false;
 	var movingTouchId:Null<Int> = null;
 	#if (mobile && FLX_MOUSE)
 	var usedTouchForChart:Null<Bool>;
@@ -587,14 +618,15 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			"A - Playtest Chart",
 			"X - Stop/Resume Song",
 			"",
-			"Tap a note to delete; drag to move",
+			"Tap a note to delete",
+			"Long Press Note - Drag/Move Note(s)",
+			"Long Press Selected Note - Adjust Sustain",
+			"Swipe After Adding Note - Draw Sustain",
 			"Hold H and tap to select multiple notes",
 			"Z - Hide Action TouchPad Buttons",
 			"V/D - Zoom in/out",
-			""
-			#if FLX_PITCH
-			,"G - Reset Song Playback Rate"
-			#end
+			"",
+			"G - Switch Right Panel Tab"
 		].join('\n') : [
 			"W/S/Mouse Wheel - Move Conductor's Time",
 			"A/D - Change Sections",
@@ -608,6 +640,9 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			"Alt + Click - Select Note(s)",
 			"Shift + Click - Select/Unselect Note(s)",
 			"Click a note to delete; drag to move",
+			"Touch: Long Press Note - Drag/Move",
+			"Touch: Long Press Selected Note - Adjust Sustain",
+			"Touch: Swipe After Adding Note - Draw Sustain",
 			"Right Click or Esc cancels a drag",
 			"Right Click - Selection Box",
 			"",
@@ -618,6 +653,7 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 			#if FLX_PITCH
 			"Left Bracket / Right Bracket - Change Song Playback Rate", "ALT + Left Bracket / Right Bracket - Reset Song Playback Rate",
 			#end
+			"G - Switch Right Panel Tab",
 			"",
 			"Ctrl + Z - Undo",
 			"Ctrl + Y - Redo",
@@ -943,7 +979,7 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 
 		var lastTime:Float = Conductor.songPosition;
 		outputAlpha = Math.max(0, outputAlpha - elapsed);
-		var holdingAlt:Bool = virtualPad.buttonG.justPressed || FlxG.keys.pressed.ALT;
+		var holdingAlt:Bool = FlxG.keys.pressed.ALT;
 		if(FlxG.sound.music != null)
 		{
 			if(PsychUIInputText.focusOn == null) //If not typing anything
@@ -988,14 +1024,11 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 					}
 				}
 
-				if (virtualPad.buttonG.justPressed)
+				if (virtualPad.buttonG.justPressed || FlxG.keys.justPressed.G)
 				{
-					if(playbackRate != 1)
-					{
-						playbackRate = 1;
-						setPitch();
-					}
-					playbackSlider.value = playbackRate;
+					// G：循环切右上角大分类页签。原来是「重置播放速度」，
+					// 但 ALT + 左右括号本来就能重置，这个键位太浪费了
+					cycleMainBoxTab();
 				}
 
 				var goingBack:Bool = false;
@@ -1441,13 +1474,30 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		{
 			if (pendingNotePress != null && (pendingNotePress.touchId == null || FlxG.touches.getByID(pendingNotePress.touchId) == null))
 				pendingNotePress = null;
-			if (movingTouchId != null && FlxG.touches.getByID(movingTouchId) == null) stopMovingNotes();
+			if (pullTouchId != -1 && FlxG.touches.getByID(pullTouchId) == null) finishPullSustain();
+			if (movingTouchId != null && FlxG.touches.getByID(movingTouchId) == null)
+			{
+				stopMovingNotes();
+				resetTouchDragState();
+			}
 			for (touch in FlxG.touches.list)
 			{
 				if (isMovingNotes && movingTouchId != null && touch.touchPointID != movingTouchId) continue;
+
+				// ① 刚加完 note 顺势下滑拉 sustain：这根手指后续位移只改长度，不再参与网格编辑
+				if (pullTouchId != -1 && touch.touchPointID == pullTouchId)
+				{
+					updatePullSustain(touch);
+					if (touch.justReleased || !touch.pressed) finishPullSustain();
+					continue;
+				}
+
 				if (pendingNotePress != null && pendingNotePress.touchId != touch.touchPointID) continue;
 				if (touch.justPressed && touchHitsControls(touch)) continue;
-				trackNotePress(touch.screenX, touch.screenY);
+
+				// ② 触摸走长按判定，鼠标才用位移距离（桌面手感不变）
+				if (pendingNotePress != null && pendingNotePress.touchId == touch.touchPointID)
+					updateTouchHold(touch, elapsed);
 		
 				if(touch.x >= minX && touch.x < gridBg.x + gridBg.width)
 				{
@@ -1479,7 +1529,30 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 					}
 		
 					if (pendingNotePress != null && !isMovingNotes) startNoteDrag(noteData, touch.touchPointID);
-					if (isMovingNotes) updateMovingNotes(noteData, dummyArrow.y);
+					if (isMovingNotes)
+					{
+						if (sustainMode)
+						{
+							// ③ sustain 态：只改长度，位置不动
+							updateTouchSustain(touch);
+						}
+						else
+						{
+							var moved:Bool = Math.abs(touch.x - touchDragStartX) > DRAG_COMMIT_SLOP
+								|| Math.abs(touch.y - touchDragStartY) > DRAG_COMMIT_SLOP;
+							if (touchDrag && !moved && touchDragWasSelected)
+							{
+								// ④ 按住的本来就是选中项、且一直没怎么动：再等一会儿就切"拉 sustain"
+								touchDragHoldTime += elapsed;
+								if (touchDragHoldTime >= SUSTAIN_HOLD_TIME) enterTouchSustain(touch);
+								else updateMovingNotes(noteData, dummyArrow.y);
+							}
+							else
+							{
+								updateMovingNotes(noteData, dummyArrow.y);
+							}
+						}
+					}
 					else if (touch.justPressed && !ignoreClickForThisFrame)
 					{
 						if(FlxG.keys.pressed.CONTROL && touch.justPressed)
@@ -1550,6 +1623,8 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		
 									selectedNotes.push(noteAdded);
 									addUndoAction(ADD_NOTE, {notes: [noteAdded]});
+									// 这根手指别急着抬：继续下滑就把 sustain 一起拉出来
+									beginPullSustain(touch, noteAdded);
 								}
 								else if(!lockedEvents)
 								{
@@ -1591,7 +1666,9 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 				if (touch.justReleased)
 				{
 					finishNotePress();
+					finishPullSustain();
 					if (isMovingNotes) stopMovingNotes();
+					resetTouchDragState();
 				}
 			}
 		} else {
@@ -1874,7 +1951,16 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 
 	function beginNotePress(note:MetaNote, screenX:Int, screenY:Int, touchId:Null<Int>):Void
 	{
-		pendingNotePress = {note: note, screenX: screenX, screenY: screenY, gridY: dummyArrow.y, touchId: touchId, dragged: false};
+		pendingNotePress = {
+			note: note,
+			screenX: screenX,
+			screenY: screenY,
+			gridY: dummyArrow.y,
+			touchId: touchId,
+			dragged: false,
+			holdTime: 0,
+			wasSelected: selectedNotes.contains(note)
+		};
 	}
 
 	// 本帧是否有真实触摸活动。桌面端 Win 平板/ARM64 有触摸屏，但纯鼠标机器
@@ -1897,6 +1983,7 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		return false;
 	}
 
+	/** 鼠标：位移超过 NOTE_DRAG_DISTANCE 就开始拖（桌面手感保持原样） */
 	function trackNotePress(screenX:Int, screenY:Int):Void
 	{
 		var press = pendingNotePress;
@@ -1906,22 +1993,178 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		press.dragged = dx * dx + dy * dy >= NOTE_DRAG_DISTANCE * NOTE_DRAG_DISTANCE;
 	}
 
+	/**
+	 * 触摸：移植 FE Mobile 的长按手势。
+	 *  · 按住不动累计到 TOUCH_HOLD_TIME → 标 dragged，交给 startNoteDrag 进拖拽态
+	 *  · 判定窗口内手指抖出 TOUCH_HOLD_SLOP → 直接丢弃候选（既不删 note，也不拖动）
+	 * @return true 表示这次触摸已被手势层吃掉，调用方不要当短按处理
+	 */
+	function updateTouchHold(touch:flixel.input.touch.FlxTouch, elapsed:Float):Bool
+	{
+		var press = pendingNotePress;
+		if (press == null || press.dragged) return false;
+
+		var dx = touch.screenX - press.screenX;
+		var dy = touch.screenY - press.screenY;
+		if (dx * dx + dy * dy > TOUCH_HOLD_SLOP * TOUCH_HOLD_SLOP)
+		{
+			pendingNotePress = null;
+			return true;
+		}
+
+		press.holdTime += elapsed;
+		if (press.holdTime >= TOUCH_HOLD_TIME)
+		{
+			press.dragged = true;
+			return true;
+		}
+		return false;
+	}
+
 	function startNoteDrag(lane:Int, touchId:Null<Int>):Void
 	{
 		var press = pendingNotePress;
 		if (press == null || !press.dragged || !notes.contains(press.note)) return;
 		var originalLane:Int = press.note.songData[1];
-		if (Std.int(Math.max(0, lane)) == originalLane && dummyArrow.y == press.gridY) return;
+		// 鼠标：指针还压在原格子上就不算拖（否则单击会被当成拖拽）
+		// 触摸：长按成立就必须进拖拽态，否则"按住不动 → 拉 sustain"没有入口
+		if (touchId == null && Std.int(Math.max(0, lane)) == originalLane && dummyArrow.y == press.gridY) return;
 
+		var wasSelected:Bool = press.wasSelected;
 		if (!selectedNotes.contains(press.note))
 		{
 			resetSelectedNotes();
 			selectedNotes.push(press.note);
 		}
+		var pressHold:Float = press.holdTime;
 		pendingNotePress = null;
 		moveSelectedNotes(originalLane, press.gridY);
 		movingTouchId = touchId;
+
+		if (touchId != null)
+		{
+			touchDrag = true;
+			touchDragWasSelected = wasSelected;
+			// 长按判定的时长接过来，"再按住 0.5s 切 sustain"从按下那一刻算起
+			touchDragHoldTime = pressHold;
+			sustainMode = false;
+			var t = FlxG.touches.getByID(touchId);
+			touchDragStartX = t != null ? t.x : gridBg.x + originalLane * GRID_SIZE;
+			touchDragStartY = t != null ? t.y : gridBg.y + press.gridY;
+
+			#if mobile
+			lime.ui.Haptic.vibrate(0, 15); // 长按成立，给一下触感反馈（与 FE Mobile 一致）
+			#end
+		}
 		onSelectNote();
+	}
+
+	/** 退出拖拽 / sustain 态时清干净，避免状态残留到下一次手势 */
+	function resetTouchDragState():Void
+	{
+		touchDrag = false;
+		touchDragWasSelected = false;
+		touchDragHoldTime = 0;
+		sustainMode = false;
+		sustainTouchId = -1;
+		sustainOriginals.clear();
+		if (dummyArrow != null) dummyArrow.alpha = 1;
+	}
+
+	/**
+	 * 已选中的 note 长按不动满 SUSTAIN_HOLD_TIME：从"移动"切到"拉 sustain"。
+	 * 只记录按住点的 Y 与各 note 的原始长度，之后按"行"换算增量。
+	 */
+	function enterTouchSustain(touch:flixel.input.touch.FlxTouch):Void
+	{
+		if (sustainMode) return;
+
+		sustainMode = true;
+		sustainTouchId = touch.touchPointID;
+		sustainRefY = touch.y;
+		sustainOriginals.clear();
+		for (note in movingNotes.members)
+		{
+			if (note == null || note.isEvent) continue;
+			sustainOriginals.set(note, note.sustainLength);
+		}
+		if (dummyArrow != null)
+		{
+			dummyArrow.visible = false;
+			dummyArrow.alpha = 1;
+		}
+
+		#if mobile
+		lime.ui.Haptic.vibrate(0, 25); // 进入"拉 sustain"，换一个更重的触感
+		#end
+	}
+
+	function updateTouchSustain(touch:flixel.input.touch.FlxTouch):Void
+	{
+		var deltaRows:Float = (touch.y - sustainRefY) / (GRID_SIZE * curZoom);
+		if (deltaRows == 0) return;
+
+		for (note in movingNotes.members)
+		{
+			if (note == null || note.isEvent) continue;
+
+			var lineTime:Float = cachedSectionCrochets[sectionIndexForTime(note.strumTime)] / 4;
+			var base:Float = sustainOriginals.exists(note) ? sustainOriginals.get(note) : 0;
+			note.setSustainLength(Math.max(0, base + deltaRows * lineTime), lineTime, curZoom);
+		}
+	}
+
+	/** 时间 → 小节下标（与 cachedSectionTimes 对齐） */
+	function sectionIndexForTime(time:Float):Int
+	{
+		if (cachedSectionTimes == null) return 0;
+		var sec:Int = 0;
+		while (sec + 1 < cachedSectionTimes.length && cachedSectionTimes[sec + 1] <= time) sec++;
+		return sec;
+	}
+
+	/**
+	 * 空白处点一下会加 note；同一根手指接着下滑就把 sustain 一起拉出来，
+	 * 不用先加完再去按 ↑2/↓2。dy 换算成"行"再乘该小节的 1 行时长。
+	 */
+	function beginPullSustain(touch:flixel.input.touch.FlxTouch, note:MetaNote):Void
+	{
+		if (pullTouchId != -1 || note == null || note.isEvent) return;
+
+		pullTouchId = touch.touchPointID;
+		pullNote = note;
+		pullStartY = touch.y;
+		pullArmed = false;
+	}
+
+	function updatePullSustain(touch:flixel.input.touch.FlxTouch):Void
+	{
+		if (pullTouchId == -1 || touch.touchPointID != pullTouchId) return;
+
+		if (pullNote == null || !pullNote.exists || pullNote.isEvent)
+		{
+			finishPullSustain();
+			return;
+		}
+
+		var dy:Float = touch.y - pullStartY;
+		if (!pullArmed)
+		{
+			if (Math.abs(dy) < PULL_START_SLOP) return;
+			pullArmed = true;
+		}
+
+		var lineTime:Float = cachedSectionCrochets[sectionIndexForTime(pullNote.strumTime)] / 4;
+		var len:Float = dy / (GRID_SIZE * curZoom) * lineTime;
+		pullNote.setSustainLength(Math.max(0, len), lineTime, curZoom);
+	}
+
+	function finishPullSustain():Void
+	{
+		if (pullTouchId == -1) return;
+		pullTouchId = -1;
+		pullNote = null;
+		pullArmed = false;
 	}
 
 	function finishNotePress():Void
@@ -3897,11 +4140,11 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		tab_group.add(new FlxText(playerDropDown.x, playerDropDown.y - 15, 80, 'Player:'));
 		tab_group.add(new FlxText(opponentDropDown.x, opponentDropDown.y - 15, 80, 'Opponent:'));
 		tab_group.add(new FlxText(girlfriendDropDown.x, girlfriendDropDown.y - 15, 80, 'Girlfriend:'));
+		tab_group.add(keyCountDropDown);
 		tab_group.add(stageDropDown);
 		tab_group.add(girlfriendDropDown);
 		tab_group.add(opponentDropDown);
 		tab_group.add(playerDropDown);
-		tab_group.add(keyCountDropDown);
 	}
 
 	function addFileTab()
@@ -4687,6 +4930,15 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		
 		btnY += 20;
 		var btn:PsychUIButton = new PsychUIButton(btnX, btnY, '  Playtest (${(controls.mobileC) ? 'A' : 'ENTER'})', goToPlayState, btnWid);
+		btn.text.alignment = LEFT;
+		tab_group.add(btn);
+
+		btnY++;
+		btnY += 20;
+		var btn:PsychUIButton = new PsychUIButton(btnX, btnY, '  Converters...', function()
+		{
+			openSubState(new developer.editors.converter.ConverterSubState());
+		}, btnWid);
 		btn.text.alignment = LEFT;
 		tab_group.add(btn);
 
@@ -5514,6 +5766,18 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		}
 	}
 
+	/** G 键：按顺序循环切 mainBox（右上角大分类）的页签 */
+	function cycleMainBoxTab():Void
+	{
+		if(mainBox == null || mainBox.tabs.length < 1) return;
+
+		// 收起状态先展开，否则切了页签也看不到内容
+		if(mainBox.isMinimized) mainBox.isMinimized = false;
+		mainBox.selectedIndex = (mainBox.selectedIndex + 1) % mainBox.tabs.length;
+		// 页签高亮只在鼠标移动/按下时刷新，键盘切换要手动催一次
+		mainBox.forceCheckNext = true;
+	}
+
 	function updateUpperBoxBg()
 	{
 		if(upperBox.selectedTab != null)
@@ -5571,6 +5835,19 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 		upperBox.isMinimized = true;
 		upperBox.visible = mainBox.visible = infoBox.visible = true;
 		upperBox.bg.visible = false;
+
+		// 预览走的是 developer.editors.EditorPlayState：它把人声换成自己那组（退出时 destroy），
+		// 但 FlxG.sound.music 是它 playMusic 出来的，会一直播着不放，onComplete 也还指着它的 finishSong。
+		// 不收回来的话回到编辑器只剩伴奏。原版 104 的 closeSubState 只做 updateAudioVolume，
+		// 因为那边预览和编辑器共用同一组人声 —— 这里按同样的口径补上停音乐 + 对齐人声。
+		if(FlxG.sound.music != null)
+		{
+			FlxG.sound.music.pause();
+			FlxG.sound.music.looped = true;
+			FlxG.sound.music.onComplete = (function() songFinished = true);
+			vocals.time = opponentVocals.time = FlxG.sound.music.time;
+			setPitch();
+		}
 		updateAudioVolume();
 	}
 

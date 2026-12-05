@@ -129,6 +129,15 @@ class CreditsState extends MusicBeatState
 				"Engine sound effort support\n\nComposer,Painter,Meme subculture lover\nI'm not very professional about creating things, I basically treat them as hobbies",
 				'5123A0',
 				'https://space.bilibili.com/401733211'
+			],
+			[
+				'Ice_Axe',
+				'iceaxe',
+				'Programmer',
+				'Some bugfixes and optimizations',
+				'87CEEB',
+				'https://space.bilibili.com/450616439',
+				'https://github.com/IceTheAxe'
 			]
 		],
 		[

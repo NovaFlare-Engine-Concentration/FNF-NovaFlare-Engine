@@ -40,3 +40,6 @@ art/build_html.bat
 art/build_html-debug.bat
 
 我草东西有点多我记一下.txt
+# WorkBuddy local workspace data (memory, skills, session state)
+.workbuddy/
+.workbuddy-ai/
