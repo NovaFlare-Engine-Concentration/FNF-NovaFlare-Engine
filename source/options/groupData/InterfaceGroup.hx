@@ -18,26 +18,11 @@ class InterfaceGroup extends OptionCata
 
 		var option:Option = new Option(this, 'customFadeSound', FLOAT, [0, 1, 1]);
 		addOption(option);
-		
-
-		var option:Option = new Option(this, 'audioDisplayQuality', INT, [1, 4]);
-		addOption(option);
-
-		var option:Option = new Option(this, 'audioDisplayUpdate', INT, [0, 200, 'MS']);
-		addOption(option);
 
 		var option:Option = new Option(this, 'skipTitleVideo', BOOL);
 		addOption(option);
 
 		var option:Option = new Option(this, 'loadingScreen', BOOL);
-		addOption(option);
-
-		ClientPrefs.data.loadThreads = CoolUtil.loadingThreadCount(ClientPrefs.data.loadThreads);
-		var option:Option = new Option(this, 'loadThreads', INT, [1, CoolUtil.maxLoadingThreads(), ' Thread']);
-		option.onChange = () -> validateLoadingThreads(option);
-		addOption(option);
-
-		var option:Option = new Option(this, 'useFlixelCoords', BOOL);
 		addOption(option);
 
 		var option:Option = new Option(this, 'SelectGameSubState', STATE);
@@ -49,12 +34,5 @@ class InterfaceGroup extends OptionCata
 
 	function changeState(type:Int) {
 		OptionsState.instance.moveState(type);
-	}
-
-	function validateLoadingThreads(option:Option):Void {
-		final threads = CoolUtil.loadingThreadCount(ClientPrefs.data.loadThreads);
-		if (threads == ClientPrefs.data.loadThreads) return;
-		option.setValue(threads);
-		option.refreshNumericDisplay();
 	}
 }

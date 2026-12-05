@@ -66,6 +66,14 @@ class MaintenanceGroup extends OptionCata
 		var option:Option = new Option(this, 'checkForUpdates', BOOL);
 		addOption(option);
 
+		ClientPrefs.data.loadThreads = CoolUtil.loadingThreadCount(ClientPrefs.data.loadThreads);
+		var option:Option = new Option(this, 'loadThreads', INT, [1, CoolUtil.maxLoadingThreads(), ' Thread']);
+		option.onChange = () -> validateLoadingThreads(option);
+		addOption(option);
+
+		var option:Option = new Option(this, 'useFlixelCoords', BOOL);
+		addOption(option);
+
 		#if mobile
 		var option:Option = new Option(this, 'screensaver', BOOL);
 		addOption(option);
@@ -89,6 +97,13 @@ class MaintenanceGroup extends OptionCata
 	    if(Console.consoleInstance != null) {
 	        Console.consoleInstance.updateScale(ClientPrefs.data.devConScale);
 	    }
+	}
+
+	function validateLoadingThreads(option:Option):Void {
+		final threads = CoolUtil.loadingThreadCount(ClientPrefs.data.loadThreads);
+		if (threads == ClientPrefs.data.loadThreads) return;
+		option.setValue(threads);
+		option.refreshNumericDisplay();
 	}
 
 	#if sys
