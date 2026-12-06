@@ -29,6 +29,11 @@ class GeneralGroup extends OptionCata
 		addOption(option);
 		option.onChange = onChangePause;
 
+		#if (cpp && NOVAFLARE_GC_GENERATIONAL_PREFERENCE && !hxcpp_zgc)
+		var option:Option = new Option(this, 'generationalGC', BOOL);
+		addOption(option);
+		#end
+
 		var colorblindFilterArray:Array<String> = [
 			'None',
 			'Protanopia',

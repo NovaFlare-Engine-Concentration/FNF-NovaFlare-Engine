@@ -6,9 +6,6 @@ import mobile.input.VirtualPointerLayout.VirtualPointerLayoutItem;
 import openfl.display.Shape;
 import openfl.display.Sprite;
 import openfl.geom.Rectangle;
-import openfl.text.TextField;
-import openfl.text.TextFormat;
-import openfl.text.TextFormatAlign;
 
 /** Draws the overlay and maps touch coordinates independently of input dispatch. */
 class VirtualPointerPanel extends Sprite
@@ -23,6 +20,7 @@ class VirtualPointerPanel extends Sprite
     var slider:Shape;
     var sliderTrack:Rectangle;
     var sensitivity:Float = 0.5;
+    var labelStyle:VirtualPointerEditorStyle;
 
     public function new()
     {
@@ -35,6 +33,7 @@ class VirtualPointerPanel extends Sprite
     {
         removeChildren();
         graphics.clear();
+        labelStyle = new VirtualPointerEditorStyle();
         controls = [];
         controlsByAction = new StringMap();
         slider = null;
@@ -53,7 +52,8 @@ class VirtualPointerPanel extends Sprite
             final name = actionLabel(item.action);
             if (!item.visible || name == null) continue;
             final area = scaleRect(controlBounds(item, viewport, toolbarStage), 1 / metrics.scale);
-            addButton(item.action, name, area, {size: Math.min(18, area.height * 0.43), alpha: item.alpha});
+            addButton(item.action, VirtualPointerEditorText.actionLabel(item.action, name), area,
+                {size: Math.min(18, area.height * 0.43), alpha: item.alpha});
         }
 
         final toolbar = new Shape();
@@ -170,14 +170,14 @@ class VirtualPointerPanel extends Sprite
     function drawToolbar(area:Rectangle, gap:Float, keyboardVisible:Bool, oneRow:Bool):Void
     {
         final buttons = [
-            {action: "back", label: "Back"},
-            {action: "copy", label: "Copy"},
-            {action: "paste", label: "Paste"},
-            {action: "layout", label: "Layout"},
-            {action: "keyboard", label: keyboardVisible ? "Hide keys" : "Keyboard"},
-            {action: "close", label: "Close"}
+            {action: "back", label: VirtualPointerEditorText.actionLabel("back", "Back")},
+            {action: "copy", label: VirtualPointerEditorText.actionLabel("copy", "Copy")},
+            {action: "paste", label: VirtualPointerEditorText.actionLabel("paste", "Paste")},
+            {action: "layout", label: VirtualPointerEditorText.get("layout")},
+            {action: "keyboard", label: VirtualPointerEditorText.get(keyboardVisible ? "hideKeys" : "keyboard")},
+            {action: "close", label: VirtualPointerEditorText.get("close")}
         ];
-        if (keyboardVisible) buttons.insert(buttons.length - 1, {action: "ime", label: "IME"});
+        if (keyboardVisible) buttons.insert(buttons.length - 1, {action: "ime", label: VirtualPointerEditorText.get("ime")});
         final sliderWidth = Math.min(164, oneRow ? area.width * 0.26 : area.width);
         final buttonSpace = oneRow ? area.width - sliderWidth - gap : area.width;
         final width = Math.max(1, (buttonSpace - gap * (buttons.length - 1)) / buttons.length);
@@ -195,7 +195,8 @@ class VirtualPointerPanel extends Sprite
         drawButtonSkin(control);
         final font = Math.min(14, area.height * 0.38);
         final titleWidth = Math.min(66, area.width * 0.52);
-        addLabel(control.view, "Sensitivity", new Rectangle(0, 0, titleWidth, area.height), {size: font, color: SUBTLE_TEXT});
+        addLabel(control.view, VirtualPointerEditorText.get("sensitivity"), new Rectangle(0, 0, titleWidth, area.height),
+            {size: font, color: SUBTLE_TEXT});
         sliderTrack = new Rectangle(area.x + titleWidth + 1, area.y + area.height * 0.5 - 2,
             Math.max(1, area.width - titleWidth - 12), 4);
         slider = new Shape();
@@ -236,7 +237,8 @@ class VirtualPointerPanel extends Sprite
             {
                 final keyWidth = key.weight * unitWidth;
                 final size = Math.min(17, Math.min(rowHeight * 0.55, keyWidth / Math.max(1.4, key.label.length * 0.64)));
-                addButton(key.action, actionLabel(key.action) ?? key.label, new Rectangle(keyX, rowY, keyWidth, rowHeight), {size: size});
+                addButton(key.action, VirtualPointerEditorText.actionLabel(key.action, actionLabel(key.action) ?? key.label),
+                    new Rectangle(keyX, rowY, keyWidth, rowHeight), {size: size});
                 keyX += keyWidth + spacing;
             }
             rowY += rowHeight + spacing;
@@ -279,25 +281,7 @@ class VirtualPointerPanel extends Sprite
 
     function addLabel(target:Sprite, label:String, area:Rectangle, style:PointerLabelStyle):Void
     {
-        final text = new TextField();
-        final fontSize = Std.int(Math.max(5, style.size));
-        final format = new TextFormat("_sans", fontSize, style.color ?? TEXT, false, null, null, null, null,
-            TextFormatAlign.CENTER);
-        text.defaultTextFormat = format;
-        text.selectable = false;
-        text.mouseEnabled = false;
-        text.width = Math.max(1, area.width);
-        text.height = Math.max(1, area.height);
-        text.x = area.x;
-        text.text = label;
-        final availableWidth = text.width - 5;
-        if (availableWidth > 0 && text.textWidth > availableWidth)
-        {
-            format.size = Std.int(Math.max(5, fontSize * availableWidth / text.textWidth));
-            text.setTextFormat(format);
-        }
-        text.y = area.y + Math.max(0, (area.height - text.textHeight) * 0.5 - 2);
-        target.addChild(text);
+        labelStyle.label(target, label, area, {size: Std.int(Math.max(5, style.size)), color: style.color ?? TEXT});
     }
 
     static inline function clamp(value:Float, min:Float, max:Float):Float

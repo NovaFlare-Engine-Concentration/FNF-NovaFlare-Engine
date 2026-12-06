@@ -20,11 +20,11 @@ function Find-DependencyRoot([string]$name, [string]$marker) {
     throw "Could not find the selected $name checkout. Run hmm install in the project first."
 }
 
-function Test-DependencyPatch([string]$root, [string]$patchName) {
+function Test-DependencyPatch([string]$root, [string]$patchName, [string[]]$gitOptions = @()) {
     $previousErrorAction = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        & git -C $root apply --reverse --check (Join-Path $PSScriptRoot $patchName) 2>$null
+        & git -C $root @gitOptions apply --reverse --check (Join-Path $PSScriptRoot $patchName) 2>$null
         return ($LASTEXITCODE -eq 0)
     }
     finally {
@@ -32,7 +32,7 @@ function Test-DependencyPatch([string]$root, [string]$patchName) {
     }
 }
 
-function Install-DependencyPatch([string]$root, [string]$patchName, [string]$marker) {
+function Install-DependencyPatch([string]$root, [string]$patchName, [string]$marker, [switch]$NormalizeLineEndings) {
     $patch = Join-Path $PSScriptRoot $patchName
     if ($marker -and (Test-Path -LiteralPath (Join-Path $root $marker) -PathType Leaf)) {
         & git -C $root apply --reverse --check `
@@ -42,13 +42,15 @@ function Install-DependencyPatch([string]$root, [string]$patchName, [string]$mar
         Write-Output "Verified $patchName schema in $root"
         return
     }
-    if (Test-DependencyPatch $root $patchName) {
+    $gitOptions = @()
+    if ($NormalizeLineEndings) { $gitOptions = @('-c', 'core.autocrlf=true') }
+    if (Test-DependencyPatch $root $patchName $gitOptions) {
         Write-Output "Already applied $patchName in $root"
         return
     }
-    & git -C $root apply --check $patch
+    & git -C $root @gitOptions apply --check $patch
     if ($LASTEXITCODE -ne 0) { throw "Patch $patchName does not match $root" }
-    & git -C $root apply --whitespace=nowarn $patch
+    & git -C $root @gitOptions apply --whitespace=nowarn $patch
     if ($LASTEXITCODE -ne 0) { throw "Could not apply $patchName in $root" }
     Write-Output "Applied $patchName in $root"
 }
@@ -56,7 +58,8 @@ function Install-DependencyPatch([string]$root, [string]$patchName, [string]$mar
 Push-Location $workspace
 try {
     $iris = Find-DependencyRoot 'hscript-iris-improved' 'src/crowplexus/hscript/Interp.hx'
-    Install-DependencyPatch $iris 'hscript-iris-qualified-type-paths.patch' ''
+    # Iris can use CRLF in the file matched by this LF patch.
+    Install-DependencyPatch $iris 'hscript-iris-qualified-type-paths.patch' '' -NormalizeLineEndings
     if ('CairoGC' -in $Component) {
         $lime = Find-DependencyRoot 'lime' 'project/Build.xml'
         Install-DependencyPatch $lime 'lime-cairo-handle-registry.patch' ''

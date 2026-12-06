@@ -163,7 +163,7 @@ diff --git a/project/src/graphics/GpuFrameUsage.cpp b/project/src/graphics/GpuFr
 new file mode 100644
 --- /dev/null
 +++ b/project/src/graphics/GpuFrameUsage.cpp
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,308 @@
 +#include <graphics/GpuFrameUsage.h>
 +
 +#if defined(LIME_SDL) && defined(LIME_OPENGL) && !defined(EMSCRIPTEN)
@@ -175,6 +175,11 @@ new file mode 100644
 +#include <atomic>
 +#include <chrono>
 +#include <cstdint>
++
++// SDL_opengl.h does not declare the OpenGL calling convention on iOS.
++#ifndef APIENTRY
++#define APIENTRY
++#endif
 +
 +namespace lime {
 +namespace GpuFrameUsage {

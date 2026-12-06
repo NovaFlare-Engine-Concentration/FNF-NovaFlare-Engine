@@ -68,11 +68,6 @@ class GraphicsGroup extends OptionCata
 		option.onChange = () -> mobile.backend.AndroidPerformanceHints.setEnabled(ClientPrefs.data.androidPerformanceHints);
 		#end
 
-		#if (cpp && NOVAFLARE_GC_GENERATIONAL_PREFERENCE && !hxcpp_zgc)
-		var option:Option = new Option(this, 'generationalGC', BOOL);
-		addOption(option);
-		#end
-
 		/////--画质--\\\\\
 
 		var option:Option = new Option(this, 'lowQuality', BOOL);
