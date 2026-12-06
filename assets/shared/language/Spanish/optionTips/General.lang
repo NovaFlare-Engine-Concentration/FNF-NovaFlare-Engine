@@ -1,5 +1,6 @@
 General => General
 
+SelectGameSubState => Cambia de motor. En PC permite elegir V-Slice o Codename; en móvil solo V-Slice.
 framerate => Cambia el límite de TPS.
 drawFramerate => Se aplica con el renderizado independiente.
 language => Cambia el idioma del motor.

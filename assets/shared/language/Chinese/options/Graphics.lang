@@ -1,5 +1,7 @@
 Graphics => 图形设置
 
+stableUpdatePacing => 帧数稳定
+
 gameQuality => 画面质量
 minImageCompressionSize => 压缩起始边长
 imageCompressionRatio => 图片压缩比例

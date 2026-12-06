@@ -140,7 +140,10 @@ try {
     $androidRenderRetryPatch = 'lime-android-render-retry.patch'
     $renderRetryWaitPatch = 'lime-vsync-render-retry-wait.patch'
     $coupledRenderRetryPatch = 'lime-vsync-coupled-retry.patch'
-    $coupledRenderRetryInstalled = Test-DependencyPatch $lime $coupledRenderRetryPatch
+    $stableUpdatePacingPatch = 'lime-stable-update-pacing.patch'
+    $stableUpdatePacingInstalled = Test-DependencyPatch $lime $stableUpdatePacingPatch
+    # Stable update pacing changes the context of the earlier coupled retry patch.
+    $coupledRenderRetryInstalled = $stableUpdatePacingInstalled -or (Test-DependencyPatch $lime $coupledRenderRetryPatch)
     $renderRetryWaitInstalled = $coupledRenderRetryInstalled -or (Test-DependencyPatch $lime $renderRetryWaitPatch)
     $androidRenderRetryInstalled = $renderRetryWaitInstalled -or (Test-DependencyPatch $lime $androidRenderRetryPatch)
     $backpressureInstalled = $androidRenderRetryInstalled -or (Test-DependencyPatch $lime $androidRenderPacingPatch) -or (Test-DependencyPatch $lime $backpressurePatch)
@@ -210,7 +213,7 @@ try {
         Install-DependencyPatch $lime $androidDeadlinePhasePatch ''
         if (!$renderRetryWaitInstalled) { Install-DependencyPatch $lime $androidRenderRetryPatch '' }
         if (!$coupledRenderRetryInstalled) { Install-DependencyPatch $lime $renderRetryWaitPatch '' }
-        Install-DependencyPatch $lime $coupledRenderRetryPatch ''
+        if (!$stableUpdatePacingInstalled) { Install-DependencyPatch $lime $coupledRenderRetryPatch '' }
         $threadedMeshPatch = 'lime-threaded-mesh-upload.patch'
         $threadedShaderPatch = 'lime-threaded-shader-inputs.patch'
         $limeShaderTicketPatch = 'lime-shader-param-ticket-reuse.patch'
@@ -273,6 +276,11 @@ try {
         if (!$driverTimingInstalled) { Install-DependencyPatch $lime $idleRefillPatch '' }
         Install-DependencyPatch $lime $driverTimingPatch ''
         Install-DependencyPatch $openfl 'openfl-stage-frame-dispatch.patch' ''
+        if ($stableUpdatePacingInstalled) {
+            Write-Output "Already applied $stableUpdatePacingPatch in $lime"
+        } else {
+            Install-DependencyPatch $lime $stableUpdatePacingPatch ''
+        }
     }
 }
 finally {

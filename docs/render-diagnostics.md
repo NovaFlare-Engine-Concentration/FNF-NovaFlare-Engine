@@ -2,6 +2,8 @@
 
 在项目目录运行 `tools/setup-novaflare-render-dependencies.ps1 -Component RenderThreadRepair`。随后运行 `haxelib run lime rebuild windows -64` 或 `haxelib run lime rebuild android`，再构建游戏。Windows、Android、iOS、Linux 和 macOS 的构建流程会安装补丁并重建相应的 Lime 原生库。
 
+Lime 仓库默认分支收到推送后会重建原生库。平台构建成功且发行版二进制发生变化时，CI 会将产物保存在 Actions，并将变化的库和对应校验文件提交到 `ndll/`。发布前会核对默认分支的最新提交，避免回传已经过期的构建。
+
 上下文交接期间，持有上下文的应用线程可以直接执行 GL 调用。上下文暂时不可用时，同步调用会返回失败值。关闭渲染线程会取消尚未开始的命令，窗口资源在正在执行的驱动调用返回后释放。窗口曝光和尺寸变化合并到应用线程的绘制调度，队列满时保留请求，到下一次调度时检查。
 
 OpenFL 的紧密排列 32 位 RGBA 或 BGRA 图像在确认缓冲区范围后复制像素，由渲染线程按提交顺序上传。其他格式和裸指针上传继续使用同步接口。需要查询 GL 结果的操作也继续同步等待。
@@ -47,9 +49,13 @@ haxelib run lime build tools/tests/render-geometry/Project.xml windows -64
 
 普通游戏默认打开垂直同步。准备支持运行时切换的构建时，执行 `tools/setup-novaflare-render-dependencies.ps1 -Component VSync`，用 `haxelib run lime rebuild windows -64` 或 `haxelib run lime rebuild android` 更新相应平台的 Lime 原生产物，再构建游戏。独立 Windows 采样默认传入 `-VSync 0`，可用 `-VSync 1` 测量开启档。脚本在采样区间核对 SDL 实际交换间隔，报告用 `vsync_measured` 标记是否测得。旧程序缺少交换间隔记录时，该值为 `false`。
 
+「图形设置」中的「帧数稳定」在电脑和 Android 上可用，默认关闭。开启后，前台会立即增加主动等待的时间。Lime 根据当前 TPS 计算起始等待预算。当等待返回晚于更新时限时，Lime 会加长主动等待，最多占用当前更新周期剩余的时间。连续累积一秒的准时等待后，预算逐步回到起始值。常规等待与垂直同步等待共用这套调度，后者会在绘制完成后提前返回。这个开关不调整 TPS 上限，也不依赖 Android「性能提示」。额外 CPU 占用取决于等待预算与每次更新完成后剩余的时间。
+
 执行 `tools/setup-novaflare-render-dependencies.ps1 -Component FocusCadence` 安装 Flixel 的失焦帧率补丁，然后重新构建游戏。测试自动暂停的失焦与恢复行为时，从普通游戏启动，留空 `NOVAFLARE_UPDATE_RATE` 和 `NOVAFLARE_DRAW_RATE`，分别观察 SDL 更新和绘制周期。安装移动虚拟指针的触摸事件过滤时，执行 `tools/setup-novaflare-render-dependencies.ps1 -Component VirtualPointer`，并重建移动端 Lime 和游戏。
 
 FPS 面板的数值刷新间隔可在图形设置中调整，默认 100 毫秒，范围为 100 到 2000 毫秒。展开的开发者折线图每 100 毫秒绘制一次，CPU 每 500 毫秒采样一次，内存每秒采样一次。CPU 占用是游戏进程各线程的 CPU 时间之和，占同一采样窗口内系统报告的所有逻辑核心可用时间的比例。GPU 使用异步 OpenGL 计时结果，计时区间在交换缓冲区前结束，分母取对应的实际换帧间隔。CPU 和 GPU 的文字各自随占用升高从绿色过渡到红色。启用 GPU 计时需要安装 `RenderThreadRepair` 依赖补丁并重建 Lime。使用底部 `Prev`、`Next` 切换图表。切换游戏界面时保留选中的图表，采样暂时中断时用 `—` 显示当前值，恢复采样后继续绘制。
+
+在 Origin 开启 `Trace Console` 时，NovaFlare 的共用 FPS 面板自动展开折线图。面板隐藏时保持隐藏。
 
 Source 歌曲和两种铺面试玩按顺序补发卡顿期间跨过的步进和拍点。步进是四分之一拍，计数从 0 起，回调从第 1 步起。主动跳转或音频时钟重新对齐时，下一次更新从新位置继续。谱面事件仍根据自己的时间戳触发。
 
@@ -126,7 +132,7 @@ adb shell am start -n com.NovaFlareEngineNew.renderdiagnostics/.MainActivity `
 adb logcat -s NovaFlareADPF NovaFlareTimeline trace
 ```
 
-常规 Android 包在「常规设置」提供「性能提示」，默认开启。Origin 和 Codename 启动时读取相同的 NovaFlare 偏好。诊断包使用 `nova_adpf=true` 开启或 `nova_adpf=false` 关闭。会话在 Android API 31 及以上且设备报告支持时创建，包含实际的 SDL 游戏线程和启用的 GL 渲染线程。耗时从绘制派发到当前交换开始，并计入此前的游戏更新时间。统计扣除了可确认发生在当前线程提交完成后的前一帧交换等待。设备不提供会话时使用常规调度。关闭「性能提示」或应用进入后台时关闭会话。
+常规 Android 包在「图形设置」提供「性能提示」，默认开启。Origin 和 Codename 启动时读取相同的 NovaFlare 偏好。诊断包使用 `nova_adpf=true` 开启或 `nova_adpf=false` 关闭。会话在 Android API 31 及以上且设备报告支持时创建，包含实际的 SDL 游戏线程和启用的 GL 渲染线程。目标耗时取显示周期和绘制周期中较长的一个，TPS 上限由 SDL 单独安排。实际耗时从绘制派发到当前交换开始，并计入此前的游戏更新时间。统计扣除了可确认发生在当前线程提交完成后的前一帧交换等待。设备不提供会话时使用常规调度。关闭「性能提示」或应用进入后台时关闭会话。
 
 
 ## 2026 年 12 月 5 日的首次对照使用了同一首曲目。

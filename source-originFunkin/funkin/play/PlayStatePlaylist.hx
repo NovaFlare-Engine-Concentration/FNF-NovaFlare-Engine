@@ -24,6 +24,7 @@ class PlayStatePlaylist
    * The cumulative score for all the songs in the playlist.
    */
   public static var campaignScore:Int = 0;
+  public static var campaignUsedBotPlay:Bool = false;
 
   /**
    * The title of this playlist, for example `Week 4` or `Weekend 1`.
@@ -46,6 +47,7 @@ class PlayStatePlaylist
     isStoryMode = false;
     playlistSongIds = [];
     campaignScore = 0;
+    campaignUsedBotPlay = false;
     campaignTitle = 'UNKNOWN';
     campaignId = null;
     campaignDifficulty = Constants.DEFAULT_DIFFICULTY;

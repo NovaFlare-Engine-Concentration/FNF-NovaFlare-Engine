@@ -111,6 +111,7 @@ class Strumline extends FlxSpriteGroup
    * False means it's controlled by the opponent or Bot Play.
    */
   public var isPlayer:Bool;
+  public var autoPlay:Bool = false;
 
   /**
    * Usually you want to keep this as is, but if you are using a Strumline and
@@ -822,7 +823,7 @@ class Strumline extends FlxSpriteGroup
 
       if (conductorInUse.songPosition > holdNote.strumTime && holdNote.hitNote && !holdNote.missedNote)
       {
-        if (isPlayer && !isKeyHeld(holdNote.noteDirection))
+        if (isPlayer && !autoPlay && !isKeyHeld(holdNote.noteDirection))
         {
           // Stopped pressing the hold note.
           playStatic(holdNote.noteDirection);
@@ -843,7 +844,7 @@ class Strumline extends FlxSpriteGroup
       }
       else if (holdNote.hitNote && holdNote.sustainLength <= 0)
       {
-        if (isPlayer)
+        if (isPlayer && !autoPlay)
         {
           // Hold note's final vibration.
           noteVibrations.tryHoldNoteVibration(true);
@@ -1403,7 +1404,7 @@ class Strumline extends FlxSpriteGroup
   {
     getByDirection(direction).playPress();
 
-    if (isPlayer) noteVibrations.noteStatuses[direction] = NoteStatus.pressed;
+    if (isPlayer && !autoPlay) noteVibrations.noteStatuses[direction] = NoteStatus.pressed;
   }
 
   /**
@@ -1414,7 +1415,7 @@ class Strumline extends FlxSpriteGroup
   {
     getByDirection(direction).playConfirm();
 
-    if (isPlayer) noteVibrations.noteStatuses[direction] = NoteStatus.confirm;
+    if (isPlayer && !autoPlay) noteVibrations.noteStatuses[direction] = NoteStatus.confirm;
   }
 
   /**
@@ -1425,7 +1426,7 @@ class Strumline extends FlxSpriteGroup
   {
     getByDirection(direction).holdConfirm();
 
-    if (isPlayer) noteVibrations.noteStatuses[direction] = NoteStatus.holdConfirm;
+    if (isPlayer && !autoPlay) noteVibrations.noteStatuses[direction] = NoteStatus.holdConfirm;
   }
 
   /**

@@ -311,14 +311,10 @@ class ExtraOptionsMenu extends Page<OptionsState.OptionsMenuPageName>
     {
       switch (mode)
       {
-        case "FPS":
-          ClientPrefs.data.fpsDisplayMode = "FPS";
+        case "FPS", "TPS":
+          ClientPrefs.data.fpsDisplayMode = mode;
           fpsCounter.alpha = 1;
-          fpsCounter.update();
-
-        case "TPS":
-          ClientPrefs.data.fpsDisplayMode = "TPS";
-          fpsCounter.alpha = 1;
+          extraCounter.alpha = 1;
           fpsCounter.update();
 
         case "Off":

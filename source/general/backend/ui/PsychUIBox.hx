@@ -245,6 +245,12 @@ class PsychUIBox extends FlxSpriteGroup
 
 	private function set_selectedTab(v:PsychUITab)
 	{
+		#if mobile
+		final field = PsychUIInputText.focusOn;
+		if (field != null && selectedTab != null && selectedTab != v && selectedTab.menu != null && selectedTab.menu.members.contains(field))
+			PsychUIInputText.focusOn = null;
+		#end
+
 		if (v != null)
 		{
 			@:bypassAccessor selectedName = v.name;

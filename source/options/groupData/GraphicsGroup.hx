@@ -32,7 +32,20 @@ class GraphicsGroup extends OptionCata
 		var option:Option = new Option(this, 'drawFramerate', INT, [24, 2000, 'FPS']);
 		addOption(option);
 		option.onChange = onChangeDrawFramerate;
+		#end
 
+		ClientPrefs.data.loadThreads = CoolUtil.loadingThreadCount(ClientPrefs.data.loadThreads);
+		var option:Option = new Option(this, 'loadThreads', INT, [1, CoolUtil.maxLoadingThreads(), ' Thread']);
+		option.onChange = () -> validateLoadingThreads(option);
+		addOption(option);
+
+		#if (cpp && (desktop || android))
+		var option:Option = new Option(this, 'stableUpdatePacing', BOOL);
+		addOption(option);
+		option.onChange = ClientPrefs.applyStableUpdatePacingPreference;
+		#end
+
+		#if !ios
 		var option:Option = new Option(this, 'lockRender', BOOL);
 		addOption(option);
 		option.onChange = onChangelockRender;
@@ -174,6 +187,14 @@ class GraphicsGroup extends OptionCata
 	{
 		FlxG.updateFramerate = ClientPrefs.data.framerate;
 		RenderResolution.applyDrawRate(FlxG.stage);
+	}
+
+	function validateLoadingThreads(option:Option):Void
+	{
+		final threads = CoolUtil.loadingThreadCount(ClientPrefs.data.loadThreads);
+		if (threads == ClientPrefs.data.loadThreads) return;
+		option.setValue(threads);
+		option.refreshNumericDisplay();
 	}
 
 	#if !ios

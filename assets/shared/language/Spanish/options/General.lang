@@ -1,5 +1,6 @@
 General => General
 
+SelectGameSubState => Cambiar de motor
 framerate => Límite de frecuencia de actualización (TPS)
 drawFramerate => Límite de fotogramas dibujados (FPS)
 lockRender => Renderizado independiente

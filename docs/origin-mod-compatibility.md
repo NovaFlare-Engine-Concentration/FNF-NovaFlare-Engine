@@ -31,7 +31,17 @@
 <!-- 2026-11-03 CPPIA investigation: the real Mod Engine 1.0.3 script was scanned without executing it: text CPPIA, 4,973 strings, 208 types, scanner walked the body with no unknown tokens or suspect flag; see D:/game/FNF-NovaFlare-Engine/_build/cppia-scan-673/result.log. The existing Windows build has neither POLYMOD_CPPIA nor the hxcpp scriptable host, so loading remains unsupported. Enabling those flags alone does not establish host ABI or manifest-version compatibility; no native script execution or Hex V3 gameplay has been verified. During test runs, force-close this task's test application and its child processes if system available physical memory falls below 200 MB; the prior 4 GB/4.6 GB thresholds are not stop conditions. -->
 # Origin 历史模组兼容
 
-## TrickyClownedOut 修复包可用现有 Origin 构建加载。
+## Origin 兼容 TrickyClownedOut 的过渡接口。
+
+Origin 提供 `funkin.ui.transition.Transition` 和 `funkin.ui.transition.loading.LoadingState` 两个运行时类型。Tricky 1.0.0 的 `Transition.openPlayState` 通过 Origin 的加载界面进入歌曲。右侧快捷菜单的黄色高亮使用图集记录的边界，随当前选项和动画帧移动。
+
+## 暂停菜单可切换 Bot Play。
+
+在 Origin 歌曲的标准暂停菜单中选择 `Bot Play On/Off`，即可切换自动演奏。手动选择在当前歌曲内优先于模组脚本的自动切换。使用过 Bot Play 的本局成绩和故事模式本轮总成绩不计入纪录。
+
+Bot Play 会直接跳过 Tricky 的 `hellNote` 和 `trickyDeathNote`。模组可在 `onNoteIncoming` 中将 `event.note.botPlayShouldHit` 设为 `false` 或 `true`，指定某个音符是否可以自动命中。其他自定义音符首次命中后若触发扣血、扣分、记漏击或额外断连，Bot Play 会在当前谱面内跳过同类型、同参数的音符。由脚本在命中后才决定的陷阱，可能先触发一次。
+
+## 旧版 TrickyClownedOut 修复包的验证记录。
 
 Tricky 1.0.0 声明 API 0.8.4。修复包将故事模式、自由模式和 Expurgation 警告页的入歌调用改为 `LoadingState.loadPlayState`，并修正菜单模块读取空 `PlayState` 和画廊关闭回调。Windows 隔离测试中，原包报 `Could not import funkin.ui.transition.Transition`。修复包的脚本预检为 0 个错误，可见窗口进入 Tricky 菜单、Extras 菜单和故事模式首曲 `Improbable Outset`。完整曲目、结算和画廊返回尚未验收。日志位于 `_build/origin-tricky-20261128-222054/`。[Origin 0.8.4 的歌曲加载入口](https://github.com/FunkinCrew/Funkin/blob/v0.8.4/source/funkin/ui/transition/LoadingState.hx#L334)
 

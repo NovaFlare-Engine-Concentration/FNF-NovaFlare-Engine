@@ -173,7 +173,8 @@ class QuickPanelShader extends FlxShader
    */
   public function updateFrameInfo(frame:FlxFrame)
   {
-    uFrameBounds.value = [frame.uv.left, frame.uv.top, frame.uv.right, frame.uv.bottom];
+    // FlxFrame stores the right and bottom UV coordinates in width and height.
+    uFrameBounds.value = [frame.uv.x, frame.uv.y, frame.uv.width, frame.uv.height];
   }
 
   @:glFragmentSource('

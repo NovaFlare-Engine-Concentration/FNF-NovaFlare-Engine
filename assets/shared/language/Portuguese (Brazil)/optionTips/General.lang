@@ -1,5 +1,6 @@
 General => Geral
 
+SelectGameSubState => Alterna a engine iniciada; no PC é possível escolher V-Slice e Codename, enquanto no celular apenas V-Slice está disponível.
 framerate => Limita as atualizações por segundo.
 drawFramerate => Aplica-se com a renderização independente.
 language => Alterar o idioma do motor

@@ -1,5 +1,6 @@
 General => 常规设置
 
+SelectGameSubState => 切换引擎，PC可选vslice和codename，手机只有vslice
 framerate => 每秒最多更新次数
 drawFramerate => 启用独立绘制时生效
 language => 切换语言

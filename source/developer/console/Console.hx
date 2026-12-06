@@ -32,7 +32,8 @@ class Console extends Sprite {
 	public static var consoleInstance(get, null):Console;
 	public static var mode(default, null):ConsoleMode = NovaFlare;
 	public static var theme(default, null):ConsoleTheme;
-	private static var available:Bool = false;
+	private static var originAvailable:Bool = false;
+	private static var codeNameAvailable:Bool = false;
 
 	private static inline var HEADER_HEIGHT:Float = 34;
 	private static inline var TOOLBAR_HEIGHT:Float = 36;
@@ -128,12 +129,24 @@ class Console extends Sprite {
 		#if CODENAME_ENGINE_COMPAT
 		if (mode == CodeName) return codename.funkin.options.Options.devMode;
 		#end
-		return mode == NovaFlare ? ClientPrefs.data.developerMode : available;
+		return switch (mode) {
+			case NovaFlare: ClientPrefs.data.developerMode;
+			case CodeName: codeNameAvailable;
+			case Origin: originAvailable;
+		};
 	}
 
 	public static function setAvailability(mode:ConsoleMode, enabled:Bool):Void {
-		if (Console.mode != mode || mode == NovaFlare || available == enabled) return;
-		available = enabled;
+		switch (mode) {
+			case NovaFlare: return;
+			case CodeName:
+				if (codeNameAvailable == enabled) return;
+				codeNameAvailable = enabled;
+			case Origin:
+				if (originAvailable == enabled) return;
+				originAvailable = enabled;
+		}
+		if (Console.mode != mode) return;
 		if (enabled) ConsoleToggleButton.show();
 		else hide();
 	}

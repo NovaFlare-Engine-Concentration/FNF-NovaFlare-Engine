@@ -28,6 +28,7 @@ class StrumNote extends FlxSprite
 	public var trackedScale:Float = 0.7;
 	public var player:Int;
 	private var initialWidth:Float = 0;
+	final previewMania:Null<Int>;
 
 	public var texture(default, set):String = null;
 
@@ -49,23 +50,27 @@ class StrumNote extends FlxSprite
 	var shaderDisabled:Bool = false;
 
 	/** forceSkin：直接指定贴图（编辑器预览用，绕过谱面 arrowSkin / 玩家皮肤解析） */
-	public function new(x:Float, y:Float, leData:Int, player:Int, ?forceSkin:String = null)
+	public function new(x:Float, y:Float, leData:Int, player:Int, ?forceSkin:String = null, ?preview:{final mania:Int;})
 	{
+		previewMania = preview?.mania;
 		animation = new PsychAnimationController(this);
 
-		rgbShader = new RGBShaderReference(this, Note.initializeGlobalRGBShader(leData));
-		rgbShader.enabled = false;
-		//先不改mania，要魔改的玩意好像还不少呢，先加上再说		//算了懒了，能跑起来就不改了————卡昔233
-		var mania = 3;
-		if (PlayState.SONG != null)
-			mania = PlayState.SONG.mania;
-
-		var arrowRGBIndex = getIndex(mania, leData);
+		var arrowRGBIndex = getIndex(getMania(), leData);
 
 		var arr:Array<FlxColor> = ClientPrefs.data.arrowRGB[arrowRGBIndex];
 
 		if (PlayState.isPixelStage)
 			arr = ClientPrefs.data.arrowRGBPixel[arrowRGBIndex];
+
+		final palette = previewMania == null ? Note.initializeGlobalRGBShader(leData) : new RGBPalette();
+		if (previewMania != null)
+		{
+			palette.r = arr[0];
+			palette.g = arr[1];
+			palette.b = arr[2];
+		}
+		rgbShader = new RGBShaderReference(this, palette);
+		rgbShader.enabled = false;
 
 		@:bypassAccessor
 		{
@@ -116,8 +121,7 @@ class StrumNote extends FlxSprite
 		// 换了贴图，HSV 需要重新挂一次
 		hsvAttached = false;
 
-		var mania = 3;
-		if (PlayState.SONG != null) mania = PlayState.SONG.mania;
+		final mania = getMania();
 
 		if (PlayState.isPixelStage)
 		{
@@ -182,12 +186,13 @@ class StrumNote extends FlxSprite
 	public function postAddedToGroup()
 	{
 		playAnim('static');
+		final mania = getMania();
 		var padding:Float = 0;
 		var minPaddingStartThresh:Int = 4;
 		// if (PlayState.isPixelStage) minPaddingStartThresh = 3;
-		if (PlayState.SONG.mania > minPaddingStartThresh)
+		if (mania > minPaddingStartThresh)
 		{
-			padding = 4 * (PlayState.SONG.mania - minPaddingStartThresh);
+			padding = 4 * (mania - minPaddingStartThresh);
 			if (padding > 8)
 				padding = 8;
 		}
@@ -210,10 +215,11 @@ class StrumNote extends FlxSprite
 	public function centerStrum(maniaThresh:Int, padding:Float)
 	{
 		var sWidth = /*(PlayState.isPixelStage && PlayState.SONG.mania > maniaThresh) ? (180 + ((10 + (5 * (PlayState.SONG.mania - maniaThresh))) * (PlayState.SONG.mania - maniaThresh))) : */ Note.swagWidthUnscaled;
+		final mania = getMania();
 		if (!ClientPrefs.data.middleScroll)
 		{
 			x = player == 0 ? 320 : 960;
-			x += ((sWidth * trackedScale) - padding) * (-((PlayState.SONG.mania + 1) / 2) + noteData);
+			x += ((sWidth * trackedScale) - padding) * (-((mania + 1) / 2) + noteData);
 		}
 		else
 		{
@@ -223,12 +229,17 @@ class StrumNote extends FlxSprite
 			else
 			{
 				x = 320;
-				if (noteData > Math.floor((PlayState.SONG.mania / 2)))
+				if (noteData > Math.floor((mania / 2)))
 					x = 960;
 			}
-			x += ((sWidth * trackedScale) - padding) * (-((PlayState.SONG.mania + 1) / 2) + noteData);
+			x += ((sWidth * trackedScale) - padding) * (-((mania + 1) / 2) + noteData);
 		}
 		// trace(padding);
+	}
+
+	inline function getMania():Int
+	{
+		return previewMania ?? PlayState.SONG?.mania ?? 3;
 	}
 
 	override function update(elapsed:Float)

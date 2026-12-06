@@ -981,11 +981,20 @@ class ModItem extends FlxSpriteGroup
 		icon.antialiasing = ClientPrefs.data.antialiasing;
 		add(icon);
 
-		text = new FlxText(95, 38, 230, "", 16);
+		text = new FlxText(95, 23, 230, "", 16);
 		text.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
 		text.borderSize = 2;
-		text.y -= Std.int(text.height / 2);
+		text.fieldHeight = 22;
+		text.wordWrap = false;
+		text.textField.multiline = false;
 		add(text);
+
+		final folderText = new FlxText(95, 45, 230, this.folder, 12);
+		folderText.setFormat(Paths.font("Lang-ZH.ttf"), 12, 0xFFCCCCCC, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		folderText.fieldHeight = 24;
+		folderText.wordWrap = false;
+		folderText.textField.multiline = false;
+		add(folderText);
 
 		var isPixel = false;
 		var bmp = Paths.cacheBitmap(Paths.mods('$folder/pack.png'));
@@ -1009,7 +1018,7 @@ class ModItem extends FlxSpriteGroup
 		this.name = folder;
 		if (pack != null)
 		{
-			if (pack.name != null)
+			if (Std.isOfType(pack.name, String) && StringTools.trim(pack.name).length > 0)
 				this.name = pack.name;
 			if (pack.description != null)
 				this.desc = pack.description;

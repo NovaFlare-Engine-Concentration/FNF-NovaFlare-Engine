@@ -536,7 +536,9 @@ class Main extends Sprite
 		{
 			trace('[NovaFlare] Could not read shared preferences: $error');
 		}
+		ClientPrefs.loadStableUpdatePacingPreference(overlaySave.data);
 		overlaySave.destroy();
+		ClientPrefs.applyStableUpdatePacingPreference();
 		#if android
 		mobile.backend.AndroidPerformanceHints.setEnabled(ClientPrefs.data.androidPerformanceHints);
 		#end

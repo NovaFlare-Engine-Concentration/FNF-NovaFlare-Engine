@@ -11,12 +11,17 @@ package developer.display;
 	github: https://github.com/dmmchh
  */
 
+import developer.console.Console;
+import developer.console.ConsoleTheme.ConsoleMode;
 import openfl.events.Event;
 
 class FPSViewer extends Sprite
 {
 	static inline final GRAPH_INTERVAL_MS = 100;
 	var lastGraphStamp:Float = -1;
+	var activeConsoleMode:ConsoleMode = NovaFlare;
+	var autoExpandEnabled:Bool = false;
+	var autoExpanded:Bool = false;
 
 	public function new(x:Float = 10, y:Float = 10)
 	{
@@ -29,6 +34,7 @@ class FPSViewer extends Sprite
 
 		scaleX = scaleY = ClientPrefs.data.fpsScale;
 		visible = ClientPrefs.data.showFPS;
+		refreshPresentation(Console.isAvailable());
 	}
 
 	public static var fpsShow:FPSCounter;
@@ -44,9 +50,10 @@ class FPSViewer extends Sprite
 
 		extraShow = new ExtraCounter(10, 10);
 		addChild(extraShow);
-		extraShow.update();
 
 		extraShow.visible = false;
+		extraShow.graphMonitor.visible = false;
+		extraShow.graphMonitor.setInputEnabled(false);
 		extraShow.graphMonitor.setRenderingEnabled(false);
 
 		addEventListener(Event.ENTER_UPDATE, update);
@@ -61,6 +68,8 @@ class FPSViewer extends Sprite
 		// Count the event that actually advances Flixel. Native scheduler wakeups
 		// which never reach Stage are deliberately excluded.
 		DataCalc.update(visible);
+		final detailed = Console.isAvailable();
+		refreshPresentation(detailed);
 
 		// Hit-testing allocates a transformed Point and walks the display matrix.
 		// Only do it for the single update that actually contains a click instead
@@ -75,7 +84,8 @@ class FPSViewer extends Sprite
 			{
 				lastToggleStamp = now;
 				isHiding = !isHiding;
-				hide();
+				autoExpanded = false;
+				applyPresentation(detailed);
 			}
 		}
 
@@ -85,7 +95,7 @@ class FPSViewer extends Sprite
 			if (isHiding)
 				fpsShow.update();
 			else
-				extraShow.update();
+				extraShow.update(detailed);
 
 			this.x = 10 - FlxG.game.x;
 			this.y = 10 - FlxG.game.y;
@@ -108,22 +118,38 @@ class FPSViewer extends Sprite
 		DataCalc.draw();
 	}
 
-	function hide():Void
+	function refreshPresentation(detailed:Bool):Void
 	{
-		lastGraphStamp = -1;
-		if (isHiding)
+		final mode = Console.mode;
+		final shouldAutoExpand = mode != NovaFlare && detailed;
+		if (mode != activeConsoleMode || shouldAutoExpand != autoExpandEnabled)
 		{
-			extraShow.visible = false;
-			extraShow.graphMonitor.setInputEnabled(false);
-			extraShow.graphMonitor.setRenderingEnabled(false);
-			fpsShow.visible = true;
+			activeConsoleMode = mode;
+			autoExpandEnabled = shouldAutoExpand;
+			if (autoExpanded) isHiding = true;
+			autoExpanded = shouldAutoExpand && isHiding;
+			if (autoExpanded) isHiding = false;
 		}
+		applyPresentation(detailed);
+	}
+
+	function applyPresentation(detailed:Bool):Void
+	{
+		final expanded = visible && !isHiding;
+		final showGraph = expanded && detailed;
+		if (extraShow.visible == expanded && fpsShow.visible == isHiding && extraShow.graphMonitor.visible == showGraph) return;
+
+		lastGraphStamp = -1;
+		fpsShow.visible = isHiding;
+		extraShow.visible = expanded;
+		extraShow.graphMonitor.setInputEnabled(showGraph);
+		if (expanded)
+			extraShow.update(detailed);
 		else
 		{
-			extraShow.visible = true;
-			extraShow.graphMonitor.setInputEnabled(true);
-			extraShow.update();
-			fpsShow.visible = false;
+			extraShow.graphMonitor.visible = false;
+			extraShow.graphMonitor.setRenderingEnabled(false);
+			if (visible) fpsShow.update();
 		}
 	}
 

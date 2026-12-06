@@ -1,5 +1,7 @@
 Graphics => Graphics
 
+stableUpdatePacing => Stable TPS
+
 gameQuality => Game Quality
 minImageCompressionSize => Compression Threshold
 imageCompressionRatio => Image Compression Ratio

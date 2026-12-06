@@ -1,0 +1,421 @@
+diff --git a/project/include/app/Application.h b/project/include/app/Application.h
+index a774a844e5eba8daf61c5f5514facac813465e16..6bb985196155ad7d54866c2f9789d4b533df81f8 100644
+--- a/project/include/app/Application.h
++++ b/project/include/app/Application.h
+@@ -23,6 +23,7 @@ namespace lime {
+ 			virtual void SetFrameRate (double frameRate) = 0;
+ 			virtual void SetRenderFrameRate (double frameRate) {};
+ 			virtual void SetLockRender (bool split) {};
++			virtual void SetStableUpdatePacing (bool enabled) {};
+ 			virtual bool Update () = 0;
+ 
+ 
+@@ -35,4 +36,4 @@ namespace lime {
+ }
+ 
+ 
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/project/src/ExternalInterface.cpp b/project/src/ExternalInterface.cpp
+index 6c9c6907346360085d6fdbb877eb6003d32d799a..a0bf7261a0824663538a2f1cff5074e0e09eadc2 100644
+--- a/project/src/ExternalInterface.cpp
++++ b/project/src/ExternalInterface.cpp
+@@ -663,6 +663,16 @@ namespace lime {
+ 
+ 	}
+ 
++	void lime_application_set_stable_update_pacing (value application, bool enabled) {
++		Application* app = (Application*)val_data (application);
++		app->SetStableUpdatePacing (enabled);
++	}
++
++	HL_PRIM void HL_NAME(hl_application_set_stable_update_pacing) (HL_CFFIPointer* application, bool enabled) {
++		Application* app = (Application*)application->ptr;
++		app->SetStableUpdatePacing (enabled);
++	}
++
+ 	bool lime_application_update (value application) {
+ 
+ 		Application* app = (Application*)val_data (application);
+@@ -4498,6 +4508,7 @@ namespace lime {
+ 	DEFINE_PRIME2v (lime_application_set_frame_rate);
+ 	DEFINE_PRIME2v (lime_application_set_render_frame_rate);
+ 	DEFINE_PRIME2v (lime_application_set_split_update);
++	DEFINE_PRIME2v (lime_application_set_stable_update_pacing);
+ 	DEFINE_PRIME1 (lime_application_update);
+ 	DEFINE_PRIME2 (lime_audio_load);
+ 	DEFINE_PRIME2 (lime_audio_load_bytes);
+@@ -4723,6 +4734,7 @@ namespace lime {
+ 	DEFINE_HL_PRIM (_VOID, hl_application_set_frame_rate, _TCFFIPOINTER _F64);
+ 	DEFINE_HL_PRIM (_VOID, hl_application_set_render_frame_rate, _TCFFIPOINTER _F64);
+ 	DEFINE_HL_PRIM (_VOID, hl_application_set_split_update, _TCFFIPOINTER _BOOL);
++	DEFINE_HL_PRIM (_VOID, hl_application_set_stable_update_pacing, _TCFFIPOINTER _BOOL);
+ 	DEFINE_HL_PRIM (_BOOL, hl_application_update, _TCFFIPOINTER);
+ 	DEFINE_HL_PRIM (_TAUDIOBUFFER, hl_audio_load_bytes, _TBYTES _TAUDIOBUFFER);
+ 	DEFINE_HL_PRIM (_TAUDIOBUFFER, hl_audio_load_file, _STRING _TAUDIOBUFFER);
+diff --git a/project/src/backend/sdl/SDLApplication.cpp b/project/src/backend/sdl/SDLApplication.cpp
+index 998c789b3609710e04fefdf26033c61b4f2d9cdb..09ccd3f78cb09d7cfa9f311fedc2840fe0bbb55b 100644
+--- a/project/src/backend/sdl/SDLApplication.cpp
++++ b/project/src/backend/sdl/SDLApplication.cpp
+@@ -8,6 +8,7 @@
+ #include <graphics/AndroidPerformanceHints.h>
+ #include "../../graphics/opengl/OpenGLBindings.h"
+ #include <system/System.h>
++#include <algorithm>
+ #include <map>
+ #include <stdint.h>
+ #include <chrono>
+@@ -113,16 +114,22 @@ namespace lime {
+ 	}
+ 
+ 	#if !defined(IPHONE) && !defined(EMSCRIPTEN)
+-	// Sleep against an absolute high-resolution deadline and reserve only the
+-	// final 100 microseconds for a short spin. The previous high-FPS path used
+-	// _mm_pause for the whole 0.5-1.0 ms interval, permanently consuming a CPU
+-	// core and starving the render/GC workers that were supposed to help it.
+-	static void WaitForFrameDeadline (uint64_t deadline, uint64_t frequency) {
+-		if (frequency == 0) return;
++	static Uint64 InitialUpdateSpinReserve (Uint64 period, Uint64 frequency) {
++		return (std::min) (period, (std::max) (frequency / 10000,
++			(std::min) (period / 4, frequency / 1000)));
++	}
++
++	static void TraceUpdateSpinReserve (Uint64 reserve, Uint64 frequency) {
++		if (frequency)
++			TraceFrameSetting ("update_spin_reserve_ns", reserve * 1000000000ULL / frequency);
++	}
++
++	// Sleep only for the part of the interval outside the spin reserve.
++	static Uint64 WaitForFrameDeadline (Uint64 deadline, Uint64 frequency, Uint64 spinReserve) {
++		if (frequency == 0) return 0;
+ 		uint64_t now = SDL_GetPerformanceCounter ();
+-		if (now >= deadline) return;
++		if (now >= deadline) return 0;
+ 
+-		const uint64_t spinReserve = frequency / 10000; // 100 us
+ 		const uint64_t remaining = deadline - now;
+ 		if (remaining > spinReserve) {
+ 			const uint64_t waitTicks = remaining - spinReserve;
+@@ -162,6 +169,8 @@ namespace lime {
+ 
+ 		while ((now = SDL_GetPerformanceCounter ()) < deadline)
+ 			LIME_PAUSE ();
++
++		return now;
+ 	}
+ 
+ 
+@@ -332,6 +341,39 @@ namespace lime {
+ 
+ 
+ 	#if !defined(IPHONE) && !defined(EMSCRIPTEN)
++	Uint64 SDLApplication::StableUpdateSpinReserve () const {
++		if (!stableUpdatePacing || inBackground) return 0;
++		#ifndef ANDROID
++		if (!SDL_GetKeyboardFocus ()) return 0;
++		#endif
++		return (std::max) (stableUpdateSpinTicks, InitialUpdateSpinReserve (updatePeriodTicks, performanceFrequency));
++	}
++
++	void SDLApplication::ObserveStableUpdateWait (Uint64 wakeCounter) {
++		// Measure when the wait returns so later event handling and game work aren't counted.
++		if (!wakeCounter || wakeCounter < nextUpdateCounter) return;
++		const auto lateness = wakeCounter - nextUpdateCounter;
++		const auto threshold = (std::max) (performanceFrequency / 10000, updatePeriodTicks / 64);
++		const auto initialReserve = InitialUpdateSpinReserve (updatePeriodTicks, performanceFrequency);
++		if (lateness > threshold) {
++			stableUpdateWaitTicks = 0;
++			const auto currentReserve = (std::max) (stableUpdateSpinTicks, initialReserve);
++			const auto increase = (std::max) (currentReserve / 2, lateness);
++			stableUpdateSpinTicks = currentReserve + (std::min) (updatePeriodTicks - currentReserve, increase);
++			if (stableUpdateSpinTicks != currentReserve)
++				TraceUpdateSpinReserve (stableUpdateSpinTicks, performanceFrequency);
++			return;
++		}
++
++		if (stableUpdateSpinTicks <= initialReserve) return;
++		stableUpdateWaitTicks += updatePeriodTicks;
++		if (stableUpdateWaitTicks >= performanceFrequency) {
++			stableUpdateWaitTicks = 0;
++			stableUpdateSpinTicks = initialReserve + (stableUpdateSpinTicks - initialReserve) / 2;
++			TraceUpdateSpinReserve (stableUpdateSpinTicks, performanceFrequency);
++		}
++	}
++
+ 	bool SDLApplication::WaitForRenderRetry () {
+ 		if (!renderRetryRequested || inBackground || !OpenGLBindings::CanRender() ||
+ 			!OpenGLBindings::isMultiThreaded) return false;
+@@ -342,10 +384,27 @@ namespace lime {
+ 		// The worker can wake us first, but presentation must not postpone an update.
+ 		const auto now = SDL_GetPerformanceCounter ();
+ 		if (nextUpdateCounter > now) {
+-			auto nanoseconds = (nextUpdateCounter - now) * 1000000000ULL / performanceFrequency;
+-			// Return periodically to poll SDL events at lower update rates.
+-			if (nanoseconds > 8000000ULL) nanoseconds = 8000000ULL;
+-			thread->WaitForPendingFrames (std::chrono::nanoseconds(nanoseconds));
++			const auto spinReserve = StableUpdateSpinReserve ();
++			const auto remaining = nextUpdateCounter - now;
++			const auto spinStart = nextUpdateCounter - (std::min) (remaining, spinReserve);
++			if (now < spinStart) {
++				auto nanoseconds = (spinStart - now) * 1000000000ULL / performanceFrequency;
++				// Return periodically to poll SDL events at lower update rates.
++				if (nanoseconds > 8000000ULL) nanoseconds = 8000000ULL;
++				thread->WaitForPendingFrames (std::chrono::nanoseconds(nanoseconds));
++			}
++			if (spinReserve) {
++				auto wakeCounter = SDL_GetPerformanceCounter ();
++				if (wakeCounter >= spinStart) {
++					// Keep the swap wakeup while waiting actively for the update.
++					while (wakeCounter < nextUpdateCounter && thread->IsRunning()
++						&& RenderThread::activePendingFrames.load (std::memory_order_acquire) != 0) {
++						LIME_PAUSE ();
++						wakeCounter = SDL_GetPerformanceCounter ();
++					}
++				}
++				ObserveStableUpdateWait (wakeCounter);
++			}
+ 		}
+ 		return true;
+ 	}
+@@ -372,6 +431,7 @@ namespace lime {
+ 
+ 				AndroidPerformanceHints::SetForeground(false);
+ 				inBackground = true;
++				ResetStableUpdatePacing ();
+ 				renderRetryRequested = false;
+ 				SDLWindow::PauseRendering();
+ 
+@@ -576,6 +636,15 @@ namespace lime {
+ 		nextUpdateCounter = now + updatePeriodTicks;
+ 		nextRenderCounter = now + renderPeriodTicks;
+ 		renderRetryRequested = false;
++		ResetStableUpdatePacing ();
++	}
++
++	void SDLApplication::ResetStableUpdatePacing () {
++		stableUpdateSpinTicks = 0;
++		stableUpdateWaitTicks = 0;
++		#if !defined(IPHONE) && !defined(EMSCRIPTEN)
++		TraceUpdateSpinReserve (StableUpdateSpinReserve (), performanceFrequency);
++		#endif
+ 
+ 	}
+ 
+@@ -1043,6 +1112,11 @@ void SDLApplication::ProcessTextEvent (SDL_Event* event) {
+ 
+ 
+ 	void SDLApplication::ProcessWindowEvent (SDL_Event* event) {
++		#if !defined(ANDROID) && !defined(IPHONE) && !defined(EMSCRIPTEN)
++		if (stableUpdatePacing && (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
++			event->window.event == SDL_WINDOWEVENT_FOCUS_LOST))
++			ResetStableUpdatePacing ();
++		#endif
+ 		const auto timelineNow = FrameTimeline::Now();
+ 		if (timelineNow) {
+ 			const SDL_WindowEvent& window = event->window;
+@@ -1133,11 +1207,14 @@ void SDLApplication::ProcessTextEvent (SDL_Event* event) {
+ 		#ifdef _WIN32
+ 		frameRate = FrameRateOverride ("NOVAFLARE_UPDATE_RATE", frameRate);
+ 		#endif
+-		framePeriod = frameRate > 0 ? 1000.0 / frameRate : 1000.0;
++		const auto newPeriod = frameRate > 0 ? 1000.0 / frameRate : 1000.0;
++		const bool periodChanged = newPeriod != framePeriod;
++		framePeriod = newPeriod;
+ 		if (performanceFrequency) {
+ 			updatePeriodTicks = FramePeriodTicks (framePeriod, performanceFrequency);
+ 			nextUpdateCounter = SDL_GetPerformanceCounter () + updatePeriodTicks;
+ 		}
++		if (periodChanged) ResetStableUpdatePacing ();
+ 		TraceFrameSetting("update_period_ns", static_cast<std::uint64_t>(framePeriod * 1000000.0 + .5));
+ 
+ 	}
+@@ -1175,6 +1252,14 @@ void SDLApplication::ProcessTextEvent (SDL_Event* event) {
+ 
+ 	}
+ 
++	void SDLApplication::SetStableUpdatePacing (bool enabled) {
++		#if defined(ANDROID) || defined(_WIN32) || defined(__linux__) || defined(HX_MACOS)
++		if (stableUpdatePacing == enabled) return;
++		stableUpdatePacing = enabled;
++		ResetStableUpdatePacing ();
++		#endif
++	}
++
+ 
+ 	bool SDLApplication::Update () {
+ 
+@@ -1218,9 +1303,15 @@ void SDLApplication::ProcessTextEvent (SDL_Event* event) {
+ 
+ 		#if !defined(IPHONE) && !defined(EMSCRIPTEN)
+ 		if (active && !WaitForRenderRetry () && !updateDue && !renderDue) {
+-			const auto deadline = lockRender && nextRenderCounter < nextUpdateCounter
+-				? nextRenderCounter : nextUpdateCounter;
+-			WaitForFrameDeadline (deadline, performanceFrequency);
++			const bool drawFirst = lockRender && nextRenderCounter < nextUpdateCounter;
++			const auto deadline = drawFirst ? nextRenderCounter : nextUpdateCounter;
++			const auto updateSpinReserve = StableUpdateSpinReserve ();
++			// If drawing comes first, reserve only the overlap with the update's spin window.
++			const auto untilUpdate = nextUpdateCounter - deadline;
++			const auto spinReserve = (std::max) (performanceFrequency / 10000,
++				updateSpinReserve - (std::min) (updateSpinReserve, untilUpdate));
++			const auto wakeCounter = WaitForFrameDeadline (deadline, performanceFrequency, spinReserve);
++			if (updateSpinReserve) ObserveStableUpdateWait (wakeCounter);
+ 		}
+ 		#endif
+ 
+diff --git a/project/src/backend/sdl/SDLApplication.h b/project/src/backend/sdl/SDLApplication.h
+index 285dd3df2ebca833dd79bb902b0bab7462d5ad13..3f6bcaa01384c6b5475f6d3a0f4d72f6cb7a9166 100644
+--- a/project/src/backend/sdl/SDLApplication.h
++++ b/project/src/backend/sdl/SDLApplication.h
+@@ -36,6 +36,7 @@ namespace lime {
+ 			virtual void SetFrameRate (double frameRate);
+ 			virtual void SetRenderFrameRate (double frameRate);
+ 			virtual void SetLockRender (bool split);
++			virtual void SetStableUpdatePacing (bool enabled);
+ 			virtual bool Update ();
+ 
+ 			void RegisterWindow (SDLWindow *window);
+@@ -43,9 +44,12 @@ namespace lime {
+ 		private:
+ 
+ 			void ResetFrameDeadlines ();
++			void ResetStableUpdatePacing ();
+ 			void DispatchScheduledUpdate ();
+ 			bool TryDispatchRender (double periodMs);
+ 			#if !defined(IPHONE) && !defined(EMSCRIPTEN)
++			Uint64 StableUpdateSpinReserve () const;
++			void ObserveStableUpdateWait (Uint64 wakeCounter);
+ 			bool WaitForRenderRetry ();
+ 			#endif
+ 			void DispatchPendingRenderDeviceReset ();
+@@ -76,6 +80,7 @@ namespace lime {
+ 
+ 			bool active = false;
+ 			bool lockRender;
++			bool stableUpdatePacing = false;
+ 			bool windowRedrawRequested = false;
+ 			bool renderRetryRequested = false;
+ 			bool renderDeviceResetPending = false;
+@@ -88,6 +93,8 @@ namespace lime {
+ 			Uint64 renderPeriodTicks = 0;
+ 			Uint64 nextUpdateCounter = 0;
+ 			Uint64 nextRenderCounter = 0;
++			Uint64 stableUpdateSpinTicks = 0;
++			Uint64 stableUpdateWaitTicks = 0;
+ 			Uint32 initFlags;
+ 			DropEvent dropEvent;
+ 			GamepadEvent gamepadEvent;
+diff --git a/src/lime/_internal/backend/native/NativeCFFI.hx b/src/lime/_internal/backend/native/NativeCFFI.hx
+index 3b594e019deac049913f89879ce650286edb5004..9071183a2820783820cd8cfe167935afc2c64b84 100644
+--- a/src/lime/_internal/backend/native/NativeCFFI.hx
++++ b/src/lime/_internal/backend/native/NativeCFFI.hx
+@@ -245,6 +245,10 @@ class NativeCFFI
+ 
+ 	@:cffi private static function lime_application_set_split_update(handle:Dynamic, value:Bool):Void;
+ 
++	#if (android || windows || linux || mac)
++	@:cffi private static function lime_application_set_stable_update_pacing(handle:Dynamic, value:Bool):Void;
++	#end
++
+ 	@:cffi private static function lime_application_update(handle:Dynamic):Bool;
+ 
+ 	@:cffi private static function lime_audio_load(data:Dynamic, buffer:Dynamic):Dynamic;
+@@ -588,6 +592,10 @@ class NativeCFFI
+ 		"lime_application_set_render_frame_rate", "odv", false));
+ 	private static var lime_application_set_split_update = new cpp.Callable<cpp.Object->Bool->cpp.Void>(cpp.Prime._loadPrime("lime",
+ 		"lime_application_set_split_update", "obv", false));
++	#if (android || windows || linux || mac)
++	private static var lime_application_set_stable_update_pacing = new cpp.Callable<cpp.Object->Bool->cpp.Void>(cpp.Prime._loadPrime("lime",
++		"lime_application_set_stable_update_pacing", "obv", false));
++	#end
+ 	private static var lime_application_update = new cpp.Callable<cpp.Object->Bool>(cpp.Prime._loadPrime("lime", "lime_application_update", "ob", false));
+ 	private static var lime_audio_load = new cpp.Callable<cpp.Object->cpp.Object->cpp.Object>(cpp.Prime._loadPrime("lime", "lime_audio_load", "ooo", false));
+ 	private static var lime_audio_load_bytes = new cpp.Callable<cpp.Object->cpp.Object->cpp.Object>(cpp.Prime._loadPrime("lime", "lime_audio_load_bytes",
+@@ -887,6 +895,9 @@ class NativeCFFI
+ 	private static var lime_application_set_frame_rate = CFFI.load("lime", "lime_application_set_frame_rate", 2);
+ 	private static var lime_application_set_render_frame_rate = CFFI.load("lime", "lime_application_set_render_frame_rate", 2);
+ 	private static var lime_application_set_split_update = CFFI.load("lime", "lime_application_set_split_update", 2);
++	#if (android || windows || linux || mac)
++	private static var lime_application_set_stable_update_pacing = CFFI.load("lime", "lime_application_set_stable_update_pacing", 2);
++	#end
+ 	private static var lime_application_update = CFFI.load("lime", "lime_application_update", 1);
+ 	private static var lime_audio_load = CFFI.load("lime", "lime_audio_load", 2);
+ 	private static var lime_audio_load_bytes = CFFI.load("lime", "lime_audio_load_bytes", 2);
+@@ -1092,6 +1103,11 @@ class NativeCFFI
+ 	@:hlNative("lime", "hl_application_set_split_update") private static function lime_application_set_split_update(handle:CFFIPointer,
+ 		value:Bool):Void {}
+ 
++	#if (android || windows || linux || mac)
++	@:hlNative("lime", "hl_application_set_stable_update_pacing") private static function lime_application_set_stable_update_pacing(
++		handle:CFFIPointer, value:Bool):Void {}
++	#end
++
+ 	@:hlNative("lime", "hl_application_update") private static function lime_application_update(handle:CFFIPointer):Bool
+ 	{
+ 		return false;
+diff --git a/src/lime/_internal/backend/native/NativeWindow.hx b/src/lime/_internal/backend/native/NativeWindow.hx
+index bc99d3a049580faf3215555494a0c33c8435b5de..ee66f7302263bebb4b6f570cf0e1cd9836b736d7 100644
+--- a/src/lime/_internal/backend/native/NativeWindow.hx
++++ b/src/lime/_internal/backend/native/NativeWindow.hx
+@@ -779,6 +779,19 @@ class NativeWindow
+ 		return value;
+ 	}
+ 
++	public function setStableUpdatePacing(value:Bool):Bool
++	{
++		#if (!macro && lime_cffi && !disable_cffi && (android || windows || linux || mac))
++		if (handle != null)
++		{
++			NativeCFFI.lime_application_set_stable_update_pacing(parent.application.__backend.handle, value);
++			return value;
++		}
++		#end
++
++		return false;
++	}
++
+ 	public function setFullscreen(value:Bool):Bool
+ 	{
+ 		if (handle != null)
+diff --git a/src/lime/ui/Window.hx b/src/lime/ui/Window.hx
+index 87b8a3bc099c3ec606ed9c11f09050379f696bc3..89fa1a9fd44aeeeb311876d8a97a74fc8ff4305e 100644
+--- a/src/lime/ui/Window.hx
++++ b/src/lime/ui/Window.hx
+@@ -38,6 +38,7 @@ class Window
+ 	public var display(get, null):Display;
+ 	public var displayMode(get, set):DisplayMode;
+ 	public var lockRender(get, set):Bool;
++	public var stableUpdatePacing(get, set):Bool;
+ 	#if (!lime_doc_gen || (js && html5))
+ 	public var element(default, null):#if (js && html5) Element #else Dynamic #end;
+ 	#end
+@@ -175,6 +176,7 @@ class Window
+ 	@:noCompletion private var __maxWidth:Int = 0x7FFFFFFF;
+ 	@:noCompletion private var __maxHeight:Int = 0x7FFFFFFF;
+ 	@:noCompletion private var __lockRender:Bool = false;
++	@:noCompletion private var __stableUpdatePacing:Bool = false;
+ 	@:noCompletion private var __drawFrameRate:Int;
+ 
+ 	#if commonjs
+@@ -688,6 +690,20 @@ class Window
+ 		return __lockRender = value;
+ 	}
+ 
++	@:noCompletion private inline function get_stableUpdatePacing():Bool
++	{
++		return __stableUpdatePacing;
++	}
++
++	@:noCompletion private function set_stableUpdatePacing(value:Bool):Bool
++	{
++		#if (!air && !flash && !(js && html5) && (android || windows || linux || mac))
++		return __stableUpdatePacing = __backend.setStableUpdatePacing(value);
++		#else
++		return false;
++		#end
++	}
++
+ 	@:noCompletion private inline function get_drawFrameRate():Int
+ 	{
+ 		return __drawFrameRate;

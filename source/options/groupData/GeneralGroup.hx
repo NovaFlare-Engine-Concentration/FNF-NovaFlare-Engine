@@ -15,6 +15,10 @@ class GeneralGroup extends OptionCata
 		var option:Option = new Option(this, 'General', TITLE);
 		addOption(option);
 
+		var option:Option = new Option(this, 'SelectGameSubState', STATE);
+		option.onChange = () -> OptionsState.instance.moveState(8);
+		addOption(option);
+
 		#if mobile
 		var option:Option = new Option(this, 'mouseTrailEffect', BOOL);
 		addOption(option);

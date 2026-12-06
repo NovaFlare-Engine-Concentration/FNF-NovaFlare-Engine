@@ -24,6 +24,7 @@ import general.shaders.MobileShaderConverter;
 
 	// General
 	public var framerate:Int = 1000;
+	public var stableUpdatePacing:Bool = false;
 	public var drawFramerate:Int = 1000;
 	public var lockRender:Bool = true;
 	public var renderThread:Bool = true;
@@ -549,6 +550,20 @@ class ClientPrefs
 		#end
 	}
 
+	public static function loadStableUpdatePacingPreference(savedData:Dynamic):Void
+	{
+		final saved:Dynamic = savedData == null ? null : Reflect.field(savedData, 'stableUpdatePacing');
+		data.stableUpdatePacing = Std.isOfType(saved, Bool) ? saved : defaultData.stableUpdatePacing;
+	}
+
+	public static function applyStableUpdatePacingPreference():Void
+	{
+		#if (cpp && (desktop || android))
+		final window = FlxG.stage?.window;
+		if (window != null) window.stableUpdatePacing = data.stableUpdatePacing;
+		#end
+	}
+
 	public static function loadPrefs()
 	{
 		#if ACHIEVEMENTS_ALLOWED Achievements.load(); #end
@@ -633,12 +648,14 @@ class ClientPrefs
 			data.fpsRefreshInterval = Std.isOfType(savedRefreshInterval, Int)
 				&& savedRefreshInterval >= MIN_FPS_REFRESH_INTERVAL_MS && savedRefreshInterval <= MAX_FPS_REFRESH_INTERVAL_MS
 				? savedRefreshInterval : defaultData.fpsRefreshInterval;
+			loadStableUpdatePacingPreference(FlxG.save.data);
 
 			for (key in Reflect.fields(data))
 				if (key != 'gameplaySettings' && 
 					key != 'arrowRGB' &&
 					key != 'arrowRGBPixel' &&
 					key != 'fpsRefreshInterval' &&
+					key != 'stableUpdatePacing' &&
 					// Keep the compiled migration target. Loading the saved marker
 					// here makes the later comparison oldVersion < targetVersion
 					// compare the old value with itself and silently skip migration.
@@ -780,6 +797,7 @@ class ClientPrefs
 		#end
 
 		FlxG.updateFramerate = data.framerate;
+		applyStableUpdatePacingPreference();
 		data.resolution = RenderResolution.normalize(data.resolution);
 		RenderResolution.configureStage(openfl.Lib.current.stage);
 		RenderResolution.apply(openfl.Lib.current.stage);

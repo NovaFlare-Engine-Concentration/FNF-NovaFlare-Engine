@@ -649,6 +649,7 @@ class StoryMenuState extends MusicBeatState
     PlayStatePlaylist.playlistSongIds = currentLevel.getSongs();
     PlayStatePlaylist.isStoryMode = true;
     PlayStatePlaylist.campaignScore = 0;
+    PlayStatePlaylist.campaignUsedBotPlay = false;
 
     var targetSongId:String = PlayStatePlaylist.playlistSongIds.shift() ?? Constants.DEFAULT_SONG;
 

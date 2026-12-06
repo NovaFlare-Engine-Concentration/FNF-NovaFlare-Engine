@@ -971,6 +971,14 @@ class PauseSubState extends MusicBeatSubState
     {
       case PauseMode.Standard:
         currentMenuEntries = PAUSE_MENU_ENTRIES_STANDARD.clone();
+        final playState = PlayState.instance;
+        if (playState != null)
+        {
+          currentMenuEntries.insert(currentMenuEntries.length - 1, {
+            text: botPlayLabel(playState.isBotPlayMode),
+            callback: toggleBotPlay
+          });
+        }
       case PauseMode.Charting:
         currentMenuEntries = PAUSE_MENU_ENTRIES_CHARTING.clone();
       case PauseMode.Difficulty:
@@ -1011,63 +1019,49 @@ class PauseSubState extends MusicBeatSubState
     }
     menuEntryText.clear();
 
-    // Render out the entries depending on the mode.
-    var entryIndex:Int = 0;
-    var toRemove = [];
-    for (entry in currentMenuEntries)
+    currentMenuEntries = currentMenuEntries.filter(entry -> entry != null && (entry.filter == null || entry.filter()));
+    #if FEATURE_TOUCH_CONTROLS
+    final rowSpacing = 105;
+    final menuTop:Float = currentMode == Standard
+      ? Math.min(150, camera.height - rowSpacing * currentMenuEntries.length)
+      : 150;
+    #end
+
+    for (entryIndex in 0...currentMenuEntries.length)
     {
-      if (entry == null || (entry.filter != null && !entry.filter()))
-      {
-        // Remove entries that should be hidden.
-        toRemove.push(entry);
-      }
-      else
-      {
-        // Handle visible entries.
-        #if FEATURE_TOUCH_CONTROLS
-        // var yPos:Float = (150 * entryIndex) + 100;
+      final entry = currentMenuEntries[entryIndex];
+      #if FEATURE_TOUCH_CONTROLS
+      final text = new AtlasText(110, menuTop + rowSpacing * entryIndex, entry.text, AtlasFont.BOLD);
+      #else
+      final text = new AtlasText(0, 70 * entryIndex + 30, entry.text, AtlasFont.BOLD);
+      #end
+      text.scrollFactor.set(0, 0);
+      text.alpha = 0;
+      sizeMenuEntryHitboxes(text);
+      menuEntryText.add(text);
 
-        // var yPos:Float = (140 * entryIndex) + 150;
-        var yPos:Float = (105 * entryIndex) + 150;
-
-        var text:AtlasText = new AtlasText(110, yPos, entry.text, AtlasFont.BOLD);
-        text.scrollFactor.set(0, 0);
-        text.alpha = 0;
-        for (letter in text)
-        {
-          letter.width *= 1.2;
-          letter.height *= 1.4;
-        }
-        menuEntryText.add(text);
-
-        FlxTween.tween(text, {
-          x: 150
-        }, 0.4 * (entryIndex + 1), {
-          ease: FlxEase.expoOut
-        });
-
-        entry.sprite = text;
-        #else
-        var yPos:Float = 70 * entryIndex + 30;
-        var text:AtlasText = new AtlasText(0, yPos, entry.text, AtlasFont.BOLD);
-        text.scrollFactor.set(0, 0);
-        text.alpha = 0;
-        for (letter in text)
-        {
-          letter.width *= 2;
-          letter.height *= 2;
-        }
-        menuEntryText.add(text);
-
-        entry.sprite = text;
-        #end
-
-        entryIndex++;
-      }
+      #if FEATURE_TOUCH_CONTROLS
+      FlxTween.tween(text, {
+        x: 150
+      }, 0.4 * (entryIndex + 1), {
+        ease: FlxEase.expoOut
+      });
+      #end
+      entry.sprite = text;
     }
-    for (entry in toRemove)
+  }
+
+  static function sizeMenuEntryHitboxes(text:AtlasText):Void
+  {
+    for (letter in text)
     {
-      currentMenuEntries.remove(entry);
+      #if FEATURE_TOUCH_CONTROLS
+      letter.width *= 1.2;
+      letter.height *= 1.4;
+      #else
+      letter.width *= 2;
+      letter.height *= 2;
+      #end
     }
   }
 
@@ -1234,6 +1228,32 @@ class PauseSubState extends MusicBeatSubState
 
     PlayState.instance.isPracticeMode = true;
     state.regenerateMenu();
+  }
+
+  static function botPlayLabel(enabled:Bool):String
+  {
+    return enabled ? 'Bot Play On' : 'Bot Play Off';
+  }
+
+  static function toggleBotPlay(state:PauseSubState):Void
+  {
+    final playState = PlayState.instance;
+    if (playState == null) return;
+
+    playState.setBotPlayEnabled(!playState.isBotPlayMode);
+
+    final entry = state.currentMenuEntries[state.currentEntry];
+    final label = botPlayLabel(playState.isBotPlayMode);
+    if (entry.text == label) return;
+
+    entry.text = label;
+    final text = entry.sprite;
+    if (text == null) return;
+
+    // AtlasText reuses glyphs, so restore their native hitboxes before resizing the new label.
+    for (letter in text) letter.updateHitbox();
+    text.text = label;
+    sizeMenuEntryHitboxes(text);
   }
 
   /**

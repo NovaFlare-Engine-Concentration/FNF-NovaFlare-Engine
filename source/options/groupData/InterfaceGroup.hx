@@ -25,14 +25,6 @@ class InterfaceGroup extends OptionCata
 		var option:Option = new Option(this, 'loadingScreen', BOOL);
 		addOption(option);
 
-		var option:Option = new Option(this, 'SelectGameSubState', STATE);
-		option.onChange = function() { changeState(8); };
-		addOption(option);
-
 		changeHeight(0); //初始化真正的height
-	}
-
-	function changeState(type:Int) {
-		OptionsState.instance.moveState(type);
 	}
 }

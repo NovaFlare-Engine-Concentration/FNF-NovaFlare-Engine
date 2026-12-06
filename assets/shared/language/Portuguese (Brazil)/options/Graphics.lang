@@ -1,5 +1,7 @@
 Graphics => Gráficos
 
+stableUpdatePacing => TPS estáveis
+
 gameQuality => Qualidade do Jogo
 minImageCompressionSize => Limiar de Compressão
 imageCompressionRatio => Taxa de Compressão

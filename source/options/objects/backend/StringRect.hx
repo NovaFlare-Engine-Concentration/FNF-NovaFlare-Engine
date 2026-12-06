@@ -93,48 +93,50 @@ class StringRect extends FlxSpriteGroup{
     var alphaTween:Array<FlxTween> = [];
     var changeTimer:Float = 0.45;
     public function change() {
+        if (!isOpend && !follow.follow.peerCheck(follow)) return;
+
         for (tween in alphaTween) {
             tween.cancel();
         }
+        alphaTween.resize(0);
 
-        if (!follow.follow.peerCheck(follow)) return;
+        final select = follow.select;
+        isOpend = !isOpend;
+        select.isOpend = isOpend;
 
-        if (isOpend) { //关闭
+        if (!isOpend) { //关闭
             disText.text = 'Tap to choose';
             dis.flipY = true;
-            
-            var tween = FlxTween.tween(follow.select.bg, {alpha: 0}, changeTimer, {ease: FlxEase.expoOut, onComplete: function(twn:FlxTween){follow.select.active = follow.select.visible = false; if (OptionsState.instance.stringCount.contains(follow.select)) OptionsState.instance.stringCount.remove(follow.select);} });
-            alphaTween.push(tween);
-            var tween = FlxTween.tween(follow.select.slider, {alpha: 0}, changeTimer, {ease: FlxEase.expoOut});
-            alphaTween.push(tween);
-            
-            for (i in 0...follow.select.optionSprites.length) {
-                follow.select.optionSprites[i].allowUpdate = false;
-                var tween = FlxTween.tween(follow.select.optionSprites[i].textDis, {alpha: 0}, changeTimer, {ease: FlxEase.expoOut});
-                alphaTween.push(tween);
+
+            alphaTween.push(FlxTween.tween(select.bg, {alpha: 0}, changeTimer, {ease: FlxEase.expoOut, onComplete: function(_) {
+                if (select.isOpend) return;
+                select.active = select.visible = false;
+                OptionsState.instance.stringCount.remove(select);
+                alphaTween.resize(0);
+            }}));
+            alphaTween.push(FlxTween.tween(select.slider, {alpha: 0}, changeTimer, {ease: FlxEase.expoOut}));
+
+            for (row in select.optionSprites) {
+                row.allowUpdate = false;
+                alphaTween.push(FlxTween.tween(row.textDis, {alpha: 0}, changeTimer, {ease: FlxEase.expoOut}));
             }
 
-            follow.follow.optionAdjust(follow, -1 * (follow.select.bg.height + follow.inter));
-            isOpend = !isOpend;
-            follow.select.isOpend = isOpend;
-        } else { //开启 
-            if (!OptionsState.instance.stringCount.contains(follow.select)) OptionsState.instance.stringCount.push(follow.select);
+            follow.follow.optionAdjust(follow, -(select.bg.height + follow.inter));
+        } else { //开启
+            if (!OptionsState.instance.stringCount.contains(select)) OptionsState.instance.stringCount.push(select);
             disText.text = 'Tap to close';
             dis.flipY = false;
 
-            follow.select.active = follow.select.visible = true;
-            var tween = FlxTween.tween(follow.select.bg, {alpha: 0.1}, changeTimer, {ease: FlxEase.expoIn});
-            alphaTween.push(tween);
-            var tween = FlxTween.tween(follow.select.slider, {alpha: 0.8}, changeTimer, {ease: FlxEase.expoIn});
-            alphaTween.push(tween);
-            for (i in 0...follow.select.optionSprites.length) {
-                var tween = FlxTween.tween(follow.select.optionSprites[i].textDis, {alpha: 1}, changeTimer, {ease: FlxEase.expoIn, onComplete: function(twn:FlxTween){ follow.select.optionSprites[i].allowUpdate = true;} });
-                alphaTween.push(tween);
+            select.active = select.visible = true;
+            alphaTween.push(FlxTween.tween(select.bg, {alpha: 0.1}, changeTimer, {ease: FlxEase.expoIn}));
+            alphaTween.push(FlxTween.tween(select.slider, {alpha: 0.8}, changeTimer, {ease: FlxEase.expoIn}));
+            for (row in select.optionSprites) {
+                alphaTween.push(FlxTween.tween(row.textDis, {alpha: 1}, changeTimer, {ease: FlxEase.expoIn, onComplete: function(_) {
+                    row.allowUpdate = select.isOpend;
+                }}));
             }
 
-            follow.follow.optionAdjust(follow, follow.select.bg.height + follow.inter);
-            isOpend = !isOpend;
-            follow.select.isOpend = isOpend;
+            follow.follow.optionAdjust(follow, select.bg.height + follow.inter);
         }
     }
 

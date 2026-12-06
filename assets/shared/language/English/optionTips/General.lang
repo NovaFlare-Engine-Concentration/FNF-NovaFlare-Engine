@@ -1,5 +1,6 @@
 General => General
 
+SelectGameSubState => Switch engine, PC can choose vslice and codename, mobile only has vslice
 framerate => Limits game updates per second.
 drawFramerate => Applies with independent rendering.
 language => Change engine language

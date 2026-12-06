@@ -1,5 +1,6 @@
 General => General
 
+SelectGameSubState => Switch engine
 framerate => Update Framerate Cap
 drawFramerate => Draw Framerate Cap
 lockRender => Independent Rendering

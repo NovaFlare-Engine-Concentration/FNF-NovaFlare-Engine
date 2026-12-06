@@ -77,14 +77,15 @@ class NoteSplashEditorState extends MusicBeatState
         tipText.setPosition(properUI.x - properUI.width + 15, UI.y);
         add(tipText);
 
-        for (i in 0...4)
+        final preview:{final mania:Int;} = {mania: 3};
+        for (lane in 0...4)
         {
-            var babyArrow:StrumNote = new StrumNote(-273, 50, i % 4, 1);
-            // 本仓库 StrumNote 用 postAddedToGroup() 定位（无 playerPosition()）
-            babyArrow.postAddedToGroup();
-            babyArrow.screenCenter(Y);
-            babyArrow.ID = i;
-            strums.add(babyArrow);
+            final strum = new StrumNote(0, 0, lane, 1, null, preview);
+            final spacing = Note.swagWidthUnscaled * strum.trackedScale;
+            strum.x = (FlxG.width - strum.width) / 2 + (lane - 1.5) * spacing;
+            strum.screenCenter(Y);
+            strum.ID = lane;
+            strums.add(strum);
         }
 
         add(strums);
@@ -117,6 +118,11 @@ class NoteSplashEditorState extends MusicBeatState
         curText.y = FlxG.height - curText.height;
         curText.x += 5;
         add(curText);
+
+        #if mobile
+        addVirtualPad(NONE, B);
+        virtualPad.buttonB.y = curText.y - virtualPad.buttonB.height - 12;
+        #end
 
         super.create();
     }
@@ -491,6 +497,9 @@ class NoteSplashEditorState extends MusicBeatState
     var copiedOffset:Array<Float> = [0, 0];
     override function update(elapsed:Float)
     { 
+        #if mobile
+        final hadInputFocus = PsychUIInputText.focusOn != null;
+        #end
         super.update(elapsed);
 
         errorText.x = FlxG.width - errorText.width - 5;
@@ -584,8 +593,11 @@ class NoteSplashEditorState extends MusicBeatState
 
         if (!blockInput)
         {
-            if (controls.BACK)
+            if ((controls.BACK #if android || FlxG.android.justPressed.BACK #end) #if mobile && !hadInputFocus #end)
+            {
                 MusicBeatState.switchState(new MasterEditorMenu());
+                return;
+            }
             if (FlxG.keys.justPressed.F1)
                 openSubState(new NoteSplashEditorHelpSubState());
         }
@@ -598,7 +610,8 @@ class NoteSplashEditorState extends MusicBeatState
                 {
                     if (!FlxG.mouse.justPressed)
                     {
-                        if (strum.animation.curAnim.name != 'pressed' && strum.animation.curAnim.name != 'confirm')
+                        final currentAnimation = strum.animation.curAnim?.name;
+                        if (currentAnimation != 'pressed' && currentAnimation != 'confirm')
                             strum.playAnim('pressed');
                     }
                     else
@@ -640,6 +653,7 @@ class NoteSplashEditorState extends MusicBeatState
         }
         else
         {
+            splash.destroy();
             errorText.alpha = 1;
             errorText.text = "ERROR while playing splash";
             
@@ -857,7 +871,7 @@ class NoteSplashEditorState extends MusicBeatState
         NoteSplash.configs.clear();
         super.destroy();
 
-        FlxG.sound.music.volume = 1;
+        if (FlxG.sound.music != null) FlxG.sound.music.volume = 1;
         FlxG.sound.muteKeys = [FlxKey.ZERO];
         FlxG.sound.volumeDownKeys = [FlxKey.NUMPADMINUS, FlxKey.MINUS];
         FlxG.sound.volumeUpKeys = [FlxKey.NUMPADPLUS, FlxKey.PLUS];
@@ -981,7 +995,7 @@ class NoteSplashEditorHelpSubState extends MusicBeatSubstate
     {
         super.update(elapsed);
 
-        if (controls.BACK || FlxG.keys.justPressed.F1)
+        if (controls.BACK || FlxG.keys.justPressed.F1 #if android || FlxG.android.justPressed.BACK #end)
             close();
     }
 }

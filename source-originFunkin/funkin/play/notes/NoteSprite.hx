@@ -119,6 +119,13 @@ class NoteSprite extends FunkinSprite
    */
   public var scoreable:Bool = true;
 
+  /** Bot Play policy override for this note. Set it in onNoteIncoming. */
+  public var botPlayShouldHit:Null<Bool> = null;
+
+  /** Whether Bot Play has already decided how to handle this note. */
+  @:allow(funkin.play.PlayState)
+  var botPlayAttempted:Bool = false;
+
   /**
    * Whether this note is a hold note.
    * This is true if the length is greater than 0.
@@ -266,6 +273,8 @@ class NoteSprite extends FunkinSprite
     this.flipX = false;
     this.flipY = false;
     this.lowPriority = false;
+    this.botPlayShouldHit = null;
+    this.botPlayAttempted = false;
     this.tooEarly = false;
     this.hasBeenHit = false;
     this.mayHit = false;

@@ -197,28 +197,24 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 	function updateSpriteList()
 	{
-		for (spr in stageSprites)
-			if (spr != null && !StageData.reservedNames.contains(spr.type))
-				spr.sprite = FlxDestroyUtil.destroy(spr.sprite);
-
-		stageSprites = [];
-		var list:Map<String, FlxSprite> = [];
-		if (stageJson.objects != null && stageJson.objects.length > 0)
-		{
-			list = StageData.addObjectsToState(stageJson.objects, gf, dad, boyfriend, null, true);
-			for (key => spr in list)
-				stageSprites[spr.ID] = new StageEditorMetaSprite(stageJson.objects[spr.ID], spr);
-
-			/*for (num => spr in stageSprites)
-				trace('$num: ${spr.type}, ${spr.name}'); */
-		}
+		final previousSprites = stageSprites;
+		final objects = stageJson.objects ?? [];
+		final spritesByName = StageData.addObjectsToState(objects, gf, dad, boyfriend, null, true);
+		final loadedSprites = [for (sprite in spritesByName) sprite];
+		loadedSprites.sort((first, second) -> Reflect.compare(first.ID, second.ID));
+		final nextSprites = [for (sprite in loadedSprites) new StageEditorMetaSprite(objects[sprite.ID], sprite)];
 
 		for (character in ['gf', 'dad', 'boyfriend'])
-			if (!list.exists(character))
-				stageSprites.push(new StageEditorMetaSprite({type: character}, Reflect.field(this, character)));
+			if (!spritesByName.exists(character))
+				nextSprites.push(new StageEditorMetaSprite({type: character}, Reflect.field(this, character)));
 
+		stageSprites = nextSprites;
 		applyStageCameras();
 		updateSpriteListRadio();
+
+		for (meta in previousSprites)
+			if (!StageData.reservedNames.contains(meta.type))
+				meta.sprite = FlxDestroyUtil.destroy(meta.sprite);
 	}
 
 	/** 舞台对象只归 camGame 渲染，否则 camHUD 会再画一份。 */
@@ -337,43 +333,11 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 		var buttonX = spriteList_box.x + spriteList_box.width - 10;
 		var buttonY = spriteListRadioGroup.y - 30;
-		var buttonMoveUp:PsychUIButton = new PsychUIButton(buttonX, buttonY, 'Move Up', function()
-		{
-			var selected:Int = spriteListRadioGroup.checked;
-			if (selected < 0)
-				return;
-
-			var selected:Int = spriteListRadioGroup.labels.length - selected - 1;
-			var spr = stageSprites[selected];
-			if (spr == null)
-				return;
-
-			var newSel:Int = Std.int(Math.min(stageSprites.length - 1, selected + 1));
-			stageSprites.remove(spr);
-			stageSprites.insert(newSel, spr);
-
-			updateSpriteListRadio();
-		});
+		var buttonMoveUp:PsychUIButton = new PsychUIButton(buttonX, buttonY, 'Move Up', () -> moveSelectedSprite(1));
 		buttonMoveUp.cameras = [camHUD];
 		tab_group.add(buttonMoveUp);
 
-		var buttonMoveDown:PsychUIButton = new PsychUIButton(buttonX, buttonY + 30, 'Move Down', function()
-		{
-			var selected:Int = spriteListRadioGroup.checked;
-			if (selected < 0)
-				return;
-
-			var selected:Int = spriteListRadioGroup.labels.length - selected - 1;
-			var spr = stageSprites[selected];
-			if (spr == null)
-				return;
-
-			var newSel:Int = Std.int(Math.max(0, selected - 1));
-			stageSprites.remove(spr);
-			stageSprites.insert(newSel, spr);
-
-			updateSpriteListRadio();
-		});
+		var buttonMoveDown:PsychUIButton = new PsychUIButton(buttonX, buttonY + 30, 'Move Down', () -> moveSelectedSprite(-1));
 		buttonMoveDown.cameras = [camHUD];
 		tab_group.add(buttonMoveDown);
 
@@ -385,13 +349,8 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 		var buttonDuplicate:PsychUIButton = new PsychUIButton(buttonX, buttonY + 90, 'Duplicate', function()
 		{
-			var selected:Int = spriteListRadioGroup.checked;
-			if (selected < 0)
-				return;
-
-			var selected:Int = spriteListRadioGroup.labels.length - selected - 1;
-			var spr = stageSprites[selected];
-			if (spr == null || StageData.reservedNames.contains(spr.type))
+			final spr = getSelected();
+			if (spr == null)
 				return;
 
 			var copiedSpr = new ModchartSprite();
@@ -470,13 +429,8 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 		var buttonDelete:PsychUIButton = new PsychUIButton(buttonX, buttonY + 120, 'Delete', function()
 		{
-			var selected:Int = spriteListRadioGroup.checked;
-			if (selected < 0)
-				return;
-
-			var selected:Int = spriteListRadioGroup.labels.length - selected - 1;
-			var spr = stageSprites[selected];
-			if (spr == null || StageData.reservedNames.contains(spr.type))
+			final spr = getSelected();
+			if (spr == null)
 				return;
 
 			stageSprites.remove(spr);
@@ -488,6 +442,18 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 		buttonDelete.normalStyle.bgColor = FlxColor.RED;
 		buttonDelete.normalStyle.textColor = FlxColor.WHITE;
 		tab_group.add(buttonDelete);
+	}
+
+	function moveSelectedSprite(offset:Int):Void
+	{
+		final selected = getSelectedIndex(stageSprites.length);
+		final destination = selected + offset;
+		if (selected < 0 || destination < 0 || destination >= stageSprites.length)
+			return;
+
+		final sprite = stageSprites.splice(selected, 1)[0];
+		stageSprites.insert(destination, sprite);
+		updateSpriteListRadio();
 	}
 
 	function showOutput(txt:String, isError:Bool = false)
@@ -530,15 +496,15 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 		return name;
 	}
 
-	function insertMeta(meta, insertOffset:Int = 0)
+	function insertMeta(meta:StageEditorMetaSprite, insertOffset:Int = 0)
 	{
-		var num:Int = Std.int(Math.max(0,
-			Math.min(spriteListRadioGroup.labels.length, spriteListRadioGroup.labels.length - spriteListRadioGroup.checked - 1 + insertOffset)));
-		stageSprites.insert(num, meta);
+		final selected = getSelectedIndex(stageSprites.length);
+		final index = selected < 0 ? stageSprites.length : Std.int(Math.max(0, Math.min(stageSprites.length, selected + insertOffset)));
+		stageSprites.insert(index, meta);
 		applyStageCameras();
 		updateSpriteListRadio();
 		createPopup.visible = createPopup.active = false;
-		spriteListRadioGroup.checked = spriteListRadioGroup.labels.length - num - 1;
+		selectSpriteRow(stageSprites.length - index - 1);
 		updateSelectedUI();
 		unsavedProgress = true;
 	}
@@ -588,13 +554,10 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 	function updateSpriteListRadio()
 	{
-		var _sel:String = (spriteListRadioGroup.checkedRadio != null ? spriteListRadioGroup.checkedRadio.label : null);
+		final selectedLabel = spriteListRadioGroup.checkedRadio?.label;
 		var nameList:Array<String> = [];
 		for (spr in stageSprites)
 		{
-			if (spr == null)
-				continue;
-
 			switch (spr.type)
 			{
 				case 'gf':
@@ -610,17 +573,26 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 		nameList.reverse();
 
 		spriteListRadioGroup.labels = nameList;
-		for (radio in spriteListRadioGroup.radios)
-		{
-			if (radio.label == _sel)
-			{
-				spriteListRadioGroup.checkedRadio = radio;
-				break;
-			}
-		}
+		selectSpriteRow(selectedLabel == null ? -1 : nameList.indexOf(selectedLabel));
 
 		final maxNum:Int = 19;
 		spriteList_box.resize(250, Std.int(Math.min(maxNum, spriteListRadioGroup.labels.length) * 25 + 35));
+	}
+
+	function selectSpriteRow(row:Int):Void
+	{
+		final group = spriteListRadioGroup;
+		if (row < 0 || row >= group.labels.length)
+		{
+			group.checked = -1;
+			return;
+		}
+
+		if (row < group.curScroll)
+			group.curScroll = row;
+		else if (group.maxItems > 0 && row >= group.curScroll + group.maxItems)
+			group.curScroll = row - group.maxItems + 1;
+		group.checked = row - group.curScroll;
 	}
 
 	function editorUI()
@@ -828,16 +800,28 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 	var lowQualityCheckbox:PsychUICheckBox;
 	var highQualityCheckbox:PsychUICheckBox;
 
-	function getSelected(blockReserved:Bool = true)
+	function getSelectedIndex(spriteCount:Int):Int
 	{
-		var selected:Int = spriteListRadioGroup.checked;
-		if (selected >= 0)
-		{
-			var spr = stageSprites[spriteListRadioGroup.labels.length - selected - 1];
-			if (spr != null && (!blockReserved || !StageData.reservedNames.contains(spr.type)))
-				return spr;
-		}
-		return null;
+		final group = spriteListRadioGroup;
+		if (group == null || group.checked < 0 || group.checkedRadio == null || spriteCount != group.labels.length)
+			return -1;
+
+		final row = group.curScroll + group.checked;
+		return row >= 0 && row < spriteCount ? spriteCount - row - 1 : -1;
+	}
+
+	function getSelected(blockReserved:Bool = true):StageEditorMetaSprite
+	{
+		final sprites = stageSprites;
+		final selected = getSelectedIndex(sprites.length);
+		if (selected < 0)
+			return null;
+
+		final meta = sprites[selected];
+		if (meta?.sprite == null || (blockReserved && StageData.reservedNames.contains(meta.type)))
+			return null;
+
+		return meta;
 	}
 
 	function addObjectTab()
@@ -1372,18 +1356,8 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 	function checkUIOnObject()
 	{
-		if (UI_box.selectedName == 'Object')
-		{
-			var selected:Int = spriteListRadioGroup.checked;
-			if (selected >= 0)
-			{
-				var spr = stageSprites[spriteListRadioGroup.labels.length - selected - 1];
-				if (spr != null && StageData.reservedNames.contains(spr.type))
-					UI_box.selectedName = 'Data';
-			}
-			else
-				UI_box.selectedName = 'Data';
-		}
+		if (UI_box.selectedName == 'Object' && getSelected() == null)
+			UI_box.selectedName = 'Data';
 	}
 
 	public function UIEvent(id:String, sender:Dynamic)
@@ -1555,11 +1529,7 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 
 		if (moveX != 0 || moveY != 0)
 		{
-			var selected:Int = spriteListRadioGroup.checked;
-			if (selected < 0)
-				return;
-
-			var spr = stageSprites[spriteListRadioGroup.labels.length - selected - 1];
+			final spr = getSelected(false);
 			if (spr != null)
 			{
 				var displayX:Float, displayY:Float;
@@ -1597,8 +1567,8 @@ class StageEditorState extends MusicBeatState implements PsychUIEventHandler.Psy
 				if (basic.visible)
 					basic.draw(curFilters);
 
-			if (showSelectionQuad && spriteListRadioGroup.checked > -1)
-				drawDebugOnCamera(stageSprites[spriteListRadioGroup.labels.length - spriteListRadioGroup.checked - 1].sprite);
+			if (showSelectionQuad)
+				drawDebugOnCamera(getSelected(false)?.sprite);
 		}
 
 		super.draw();

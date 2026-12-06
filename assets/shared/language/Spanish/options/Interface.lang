@@ -13,4 +13,3 @@ resultsScreen => Mostrar resultados al terminar la canción
 loadingScreen => Mostrar pantalla de carga
 loadThreads => Cantidad de hilos para cargar recursos
 useFlixelCoords => Modo de coordenadas de la interfaz
-SelectGameSubState => Cambiar de motor

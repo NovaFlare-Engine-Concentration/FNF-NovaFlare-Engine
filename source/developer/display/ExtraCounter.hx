@@ -1,5 +1,7 @@
 package developer.display;
 
+import developer.console.Console;
+
 class ExtraCounter extends Sprite
 {
 	public var typeName:TextField;
@@ -62,15 +64,15 @@ class ExtraCounter extends Sprite
 		typeData.x += 100;
 	}
 
-	public function update():Void
+	public function update(?detailed:Bool):Void
 	{
-		var devMode = ClientPrefs.data.developerMode;
-		bgSprite.visible = !devMode;
-		typeName.visible = !devMode;
-		typeData.visible = !devMode;
-		graphMonitor.visible = devMode;
-		graphMonitor.setRenderingEnabled(devMode);
-		if (devMode)
+		detailed ??= Console.isAvailable();
+		bgSprite.visible = !detailed;
+		typeName.visible = !detailed;
+		typeData.visible = !detailed;
+		graphMonitor.visible = detailed;
+		graphMonitor.setRenderingEnabled(detailed);
+		if (detailed)
 		{
 			usageReadout.visible = false;
 			return;

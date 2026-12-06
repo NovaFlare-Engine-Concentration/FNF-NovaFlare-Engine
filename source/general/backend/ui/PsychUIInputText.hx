@@ -45,6 +45,13 @@ class PsychUIInputText extends FlxSpriteGroup
 	static final KEY_ACUTE = 180;
 
 	public static var focusOn(default, set):PsychUIInputText = null;
+	#if mobile
+	static var mobileImeWindow:Window;
+	static var mobileImeSyncPending:Bool = false;
+	#end
+	#if android
+	static var mobileImeReopenFor:PsychUIInputText;
+	#end
 
 	public var name:String;
 	public var bg:FlxSprite;
@@ -520,26 +527,70 @@ class PsychUIInputText extends FlxSpriteGroup
 	public var unfocus:Void->Void;
 
 	public static function set_focusOn(v:PsychUIInputText)
-    {
-        if (focusOn != null && focusOn != v && focusOn.exists)
-        {
-            focusOn._safeDisableTextInput();
-            if (focusOn.unfocus != null)
-                focusOn.unfocus();
-            focusOn.resetCaret();
-        }
-        
-        focusOn = v;
-        
-        if (v != null && v.exists)
-        {
-            v._safeEnableTextInput();
-            v._updateTextInputRect();
-            v.updateCaret();
-        }
-        
-        return v;
-    }
+	{
+		final previous = focusOn;
+		#if mobile
+		focusOn = v;
+		#end
+		if (previous != null && previous != v && previous.exists)
+		{
+			#if !mobile
+			previous._safeDisableTextInput();
+			#end
+			if (previous.unfocus != null)
+				previous.unfocus();
+			previous.resetCaret();
+		}
+
+		#if mobile
+		if (focusOn != null && focusOn.exists)
+			focusOn.updateCaret();
+		// A press can blur one field and focus another later in the same update.
+		if (!mobileImeSyncPending)
+		{
+			mobileImeSyncPending = true;
+			FlxG.signals.postUpdate.addOnce(syncMobileTextInput);
+		}
+		#else
+		focusOn = v;
+		if (v != null && v.exists)
+		{
+			v._safeEnableTextInput();
+			v._updateTextInputRect();
+			v.updateCaret();
+		}
+		#end
+		return focusOn;
+	}
+
+	#if mobile
+	static function syncMobileTextInput():Void
+	{
+		mobileImeSyncPending = false;
+		final field = focusOn;
+		final window = field != null && field.exists ? field._getWindow() : null;
+		#if android
+		final reopenKeyboard = mobileImeReopenFor == field;
+		mobileImeReopenFor = null;
+		#end
+		try
+		{
+			if (mobileImeWindow != null && mobileImeWindow != window && mobileImeWindow.textInputEnabled)
+				mobileImeWindow.textInputEnabled = false;
+			mobileImeWindow = window;
+			if (window != null)
+			{
+				field._updateTextInputRect();
+				if (!window.textInputEnabled #if android || reopenKeyboard #end)
+					window.textInputEnabled = true;
+			}
+		}
+		catch (e:Dynamic)
+		{
+			trace('Error updating mobile text input: ' + e);
+		}
+	}
+	#end
 
 	public var ignoreCheck = false;
 
@@ -557,23 +608,41 @@ class PsychUIInputText extends FlxSpriteGroup
 					selectIndex = -1;
 				else if (selectIndex == -1)
 					selectIndex = caretIndex;
+				#if android
+				// Some IMEs close without reporting Back to SDL; a new tap can show them again.
+				if (focusOn == this)
+					mobileImeReopenFor = this;
+				#end
 				focusOn = this;
+				#if !mobile
 				_safeEnableTextInput();
 				_updateTextInputRect();
+				#end
 				caretIndex = _getCaretIndexFromMouse();
 				updateCaret();
 			}
 			else if (focusOn == this)
 			{
 				focusOn = null;
+				#if !mobile
 				_safeDisableTextInput();
+				#end
 			}
 
 			// trace('changed focus to: ' + this);
 		}
 
+		#if android
+		// The system Back gesture can close SDL's keyboard without a Flixel key event.
+		if (focusOn == this && mobileImeWindow != null && !mobileImeSyncPending && !_isTextInputEnabled())
+			focusOn = null;
+		#end
+
 		if (focusOn == this)
 		{
+			#if mobile
+			if (!mobileImeSyncPending)
+			#end
 			_updateTextInputRect();
 			_caretTime = (_caretTime + elapsed) % 1;
 			if (textObj != null && textObj.exists)
@@ -610,7 +679,9 @@ class PsychUIInputText extends FlxSpriteGroup
 				selection.visible = false;
 			if (caret != null && caret.exists)
 				caret.visible = false;
+			#if !mobile
 			_safeDisableTextInput();
+			#end
 		}
 	}
 
@@ -737,8 +808,12 @@ class PsychUIInputText extends FlxSpriteGroup
 		onChange = null;
 		if (focusOn == this)
 		{
+			#if mobile
+			focusOn = null;
+			#else
 			@:bypassAccessor focusOn = null; //我直接一个雷霆设置看他怎么炸
 			_safeDisableTextInput();
+			#end
 		}
 		_boundaries = null;
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyDown);

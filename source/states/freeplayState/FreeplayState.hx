@@ -1475,14 +1475,64 @@ class FreeplayState extends MusicBeatState
 	{
 		if (!canJumpSongs()) return;
 
+		final visibleCount = getVisibleSongCount();
+		final visibleSelection = isSearchActive && songGroup[curSelected]?.searchMatch != true ? SongRect.openRect.id : curSelected;
+		final current = Std.int(FlxMath.bound(getEffectiveId(visibleSelection), 0, visibleCount - 1));
+		final target = getJumpSongPosition(current, up, visibleCount);
+
 		if (curDifficulty >= 0)
 		{
 			curDifficulty = -1;
 			SongRect.openRect.diffFouceUpdate();
 		}
 		holdTime = 0;
-		final distance = getVisibleSongCount() > 10 ? 10 : 1;
-		changeSelection(up ? -distance : distance);
+		curSelected = getVisibleSongId(target);
+		changeSelection();
+	}
+
+	function getJumpSongPosition(current:Int, up:Bool, visibleCount:Int):Int
+	{
+		final lastSong = visibleCount - 1;
+		if (!up && current == lastSong)
+			return 0;
+
+		final modStart = findVisibleModEdge(current, -1, visibleCount);
+		final modEnd = findVisibleModEdge(current, 1, visibleCount) + 1;
+		final secondHalf = getSecondHalfStart(modStart, modEnd);
+		if (!up)
+			return Std.int(Math.min(current < secondHalf ? secondHalf : modEnd, lastSong));
+
+		if (current >= secondHalf)
+			return modStart;
+		if (modStart == 0)
+			return findVisibleModEdge(lastSong, -1, visibleCount);
+
+		final previousModStart = findVisibleModEdge(modStart - 1, -1, visibleCount);
+		final previousSecondHalf = getSecondHalfStart(previousModStart, modStart);
+		return previousSecondHalf < modStart ? previousSecondHalf : previousModStart;
+	}
+
+	function findVisibleModEdge(position:Int, direction:Int, visibleCount:Int):Int
+	{
+		final folder = songsData[getVisibleSongId(position)].folder;
+		var neighbor = position + direction;
+		while (neighbor >= 0 && neighbor < visibleCount && songsData[getVisibleSongId(neighbor)].folder == folder)
+		{
+			position = neighbor;
+			neighbor += direction;
+		}
+		return position;
+	}
+
+	inline function getSecondHalfStart(modStart:Int, modEnd:Int):Int
+	{
+		final count = modEnd - modStart;
+		return count > 10 ? modStart + Math.ceil(count / 2) : modEnd;
+	}
+
+	inline function getVisibleSongId(position:Int):Int
+	{
+		return isSearchActive ? searchMatches[position] : position;
 	}
 
 	public function changeSelection(change:Int = 0, playSound:Bool = true)

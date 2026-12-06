@@ -2,6 +2,8 @@
 
 Android 崩溃日志位于游戏目录的 `crash/native-crash-*.txt`。日志里有 Haxe 调用栈时，先查看其中的源码文件和行号。原生信号中的 `pc` 和 `frame_N` 记录 CPU 执行位置，可用同次构建的符号文件查到 C++ 源码位置。
 
+原生崩溃弹窗使用 AndroidTool 的粉蓝渐变样式。详情可以滚动，也可以长按选中文本并复制日志路径。
+
 ## 用同次构建的符号文件查询原生源码位置。
 
 从生成 APK 的同一次 GitHub Actions 运行下载 `androidNativeSymbols`，保留解压后的 ABI 目录。此构建产物来自 Gradle 剥离调试信息前的 `libApplicationMain.so`。本地发布构建可以直接使用 `export/release/android/bin/app/build/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/`。

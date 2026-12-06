@@ -136,7 +136,7 @@ class StringSelect extends FlxSpriteGroup
 
     public function containsPointer():Bool
     {
-        return inputAllowed && OptionsState.instance.mouseEvent.overlaps(bg);
+        return isOpend && inputAllowed && OptionsState.instance.mouseEvent.overlaps(bg);
     }
 
     override public function update(elapsed:Float):Void
@@ -238,6 +238,7 @@ class ChooseRect extends FlxSpriteGroup {
     var displayName:String;
 
     public var setAlpha:Float = 0;
+    var highlightAlpha:Float = 0;
 
     ///////////////////////////////////////////////////////////////////////////////
 
@@ -272,6 +273,7 @@ class ChooseRect extends FlxSpriteGroup {
         super.update(elapsed);
 
         if (!follow.allowUpdate || !follow.isOpend || !allowChoose) {
+            bg.alpha = highlightAlpha * textDis.alpha;
             return;
         }
 
@@ -280,7 +282,7 @@ class ChooseRect extends FlxSpriteGroup {
 		onFocus = follow.containsPointer() && mouse.overlaps(bg);
 
 		if (onFocus) {
-            if (bg.alpha < 1) bg.alpha += EngineSet.FPSfix(0.09);
+            highlightAlpha = Math.min(1, highlightAlpha + EngineSet.FPSfix(0.09));
 
             if (mouse.pressed) {
                 onChoose = true;
@@ -294,11 +296,10 @@ class ChooseRect extends FlxSpriteGroup {
                 follow.follow.stringRect.change(); //关闭设置了喵
             }
         } else {
-            if (bg.alpha > setAlpha) bg.alpha -= EngineSet.FPSfix(0.09);
-            if (setAlpha > bg.alpha) bg.alpha = setAlpha;
+            highlightAlpha = Math.max(setAlpha, highlightAlpha - EngineSet.FPSfix(0.09));
         }
 
-        bg.alpha = bg.alpha * textDis.alpha;
+        bg.alpha = highlightAlpha * textDis.alpha;
 
 	}
 }

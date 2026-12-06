@@ -1,5 +1,7 @@
 Graphics => Gráficos
 
+stableUpdatePacing => Usa mais CPU para estabilizar os TPS.
+
 gameQuality => Alterar a qualidade do jogo na tela
 minImageCompressionSize => Aplica a taxa se o maior lado original atingir este tamanho.
 imageCompressionRatio => Multiplica os lados originais pela taxa e aplica o limite do dispositivo.

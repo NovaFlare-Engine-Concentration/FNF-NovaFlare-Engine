@@ -1,5 +1,6 @@
 General => Geral
 
+SelectGameSubState => Alternar Engine
 framerate => Limite de atualização
 drawFramerate => Limite de renderização
 lockRender => Renderização Independente

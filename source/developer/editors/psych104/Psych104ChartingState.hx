@@ -5824,6 +5824,10 @@ class Psych104ChartingState extends MusicBeatState implements PsychUIEventHandle
 	
 	override function openSubState(SubState:FlxSubState)
 	{
+		#if mobile
+		if (PsychUIInputText.focusOn != null)
+			PsychUIInputText.focusOn = null;
+		#end
 		if(!persistentUpdate) setSongPlaying(false);
 		super.openSubState(SubState);
 	}

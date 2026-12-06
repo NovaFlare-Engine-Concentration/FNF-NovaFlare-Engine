@@ -1,5 +1,6 @@
 General => 常规设置
 
+SelectGameSubState => 引擎切换
 framerate => 更新上限
 drawFramerate => 绘制上限
 language => 切换语言

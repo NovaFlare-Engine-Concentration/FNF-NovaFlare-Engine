@@ -43,6 +43,7 @@ import funkin.play.components.Subtitles;
 import funkin.play.cutscene.VideoCutscene;
 import funkin.play.cutscene.dialogue.Conversation;
 import funkin.play.event.SongEvent;
+import funkin.play.notes.BotPlayNotePolicy;
 import funkin.play.notes.NoteDirection;
 import funkin.play.notes.NoteSprite;
 import funkin.play.notes.NoteVibrationsHandler;
@@ -457,7 +458,34 @@ class PlayState extends MusicBeatSubState
    * Whether the game is currently in Bot Play Mode.
    * If true, player will not gain or lose score from notes.
    */
-  public var isBotPlayMode:Bool = false;
+  public var isBotPlayMode(default, set):Bool = false;
+  var botPlayOverride:Null<Bool> = null;
+  var usedBotPlay:Bool = false;
+  final botPlayNotes:BotPlayNotePolicy = new BotPlayNotePolicy();
+
+  public function setBotPlayEnabled(enabled:Bool):Void
+  {
+    botPlayOverride = enabled;
+    isBotPlayMode = enabled;
+  }
+
+  function set_isBotPlayMode(enabled:Bool):Bool
+  {
+    // A pause-menu choice takes priority over automatic changes from mod scripts.
+    enabled = botPlayOverride ?? enabled;
+    if (enabled) usedBotPlay = true;
+    if (isBotPlayMode == enabled) return enabled;
+
+    isBotPlayMode = enabled;
+    inputPressQueue.resize(0);
+    inputReleaseQueue.resize(0);
+    if (playerStrumline != null)
+    {
+      playerStrumline.autoPlay = enabled;
+      for (direction in Strumline.DIRECTIONS) playerStrumline.releaseKey(direction);
+    }
+    return enabled;
+  }
 
   #if (sys && FEATURE_DEBUG_FUNCTIONS)
   // Exercise mod judgement handlers in an explicit, score-free practice test.
@@ -851,11 +879,6 @@ class PlayState extends MusicBeatSubState
     if (params.targetVariation != null) currentVariation = params.targetVariation;
     if (params.targetInstrumental != null) currentInstrumental = params.targetInstrumental;
     isPracticeMode = params.practiceMode ?? false;
-    isBotPlayMode = params.botPlayMode ?? false;
-    #if (sys && FEATURE_DEBUG_FUNCTIONS)
-    testJudgements = isPracticeMode && isBotPlayMode && Sys.args().contains('--origin-test-judgements')
-      && Sys.args().exists(arg -> StringTools.startsWith(arg, '--origin-test=play:'));
-    #end
     isPlaytestResults = params.playtestResults ?? false;
     isMinimalMode = params.minimalMode ?? false;
     startTimestamp = params.startTimestamp ?? 0.0;
@@ -904,7 +927,7 @@ class PlayState extends MusicBeatSubState
     noteStyle = nulNoteStyle;
 
     // Strumlines
-    playerStrumline = new Strumline(noteStyle, !isBotPlayMode, currentChart?.scrollSpeed);
+    playerStrumline = new Strumline(noteStyle, true, currentChart?.scrollSpeed);
     opponentStrumline = new Strumline(noteStyle, false, currentChart?.scrollSpeed);
 
     // Healthbar
@@ -919,6 +942,12 @@ class PlayState extends MusicBeatSubState
     #if FEATURE_TOUCH_CONTROLS
     pauseButton = new FunkinSprite().loadSparrow('ui/pause-button');
     pauseCircle = new FunkinSprite().loadTexture('ui/pause-circle');
+    #end
+
+    isBotPlayMode = params.botPlayMode ?? false;
+    #if (sys && FEATURE_DEBUG_FUNCTIONS)
+    testJudgements = isPracticeMode && isBotPlayMode && Sys.args().contains('--origin-test-judgements')
+      && Sys.args().exists(arg -> StringTools.startsWith(arg, '--origin-test=play:'));
     #end
 
     // Don't do anything else here! Wait until create() when we attach to the camera.
@@ -1182,6 +1211,8 @@ class PlayState extends MusicBeatSubState
 
       var retryEvent = SongRetryEvent.get(currentDifficulty);
 
+      usedBotPlay = isBotPlayMode;
+      if (previousDifficulty != currentDifficulty) botPlayNotes.clear();
       previousDifficulty = currentDifficulty;
 
       if (currentStage != null) funkin.modding.ScriptGuard.run(currentStage, 'a stage reset', currentStage.resetStage);
@@ -3079,51 +3110,20 @@ class PlayState extends MusicBeatSubState
     {
       if (note == null || !note.alive) continue;
       var r = GRhythmUtil.processWindow(note, !isBotPlayMode);
-      if (r.botplayHit)
-      {
-        // We call onHitNote to play the proper animations,
-        // but not goodNoteHit! This means zero score and zero notes hit for the results screen!
-
-        // Call an event to allow canceling the note hit.
-        // NOTE: This is what handles the character animations!
-        var judgement = 'perfect';
-        var comboCount = 0;
-        var comboBreak = false;
-        #if (sys && FEATURE_DEBUG_FUNCTIONS)
-        if (testJudgements)
-        {
-          judgement = ['sick', 'good', 'bad', 'shit'][testJudgementIndex % 4];
-          comboCount = ++testJudgementIndex;
-          comboBreak = judgement == 'bad' || judgement == 'shit';
-          if (testJudgementIndex <= 4) trace('[Origin judgement test] Dispatching $judgement with zero score.');
-        }
-        #end
-        var event:NoteScriptEvent = HitNoteScriptEvent.get(note, 0.0, 0, judgement, comboBreak, comboCount);
-        dispatchEvent(event, false);
-
-        // Calling event.cancelEvent() skips all the other logic! Neat!
-        if (event.eventCanceled)
-        {
-          event.finish();
-          continue;
-        }
-
-        // Command the bot to hit the note on time.
-        // NOTE: This is what handles the strumline and cleaning up the note itself!
-        playerStrumline.hitNote(note);
-
-        if (note.holdNoteSprite != null)
-        {
-          playerStrumline.playNoteHoldCover(note.holdNoteSprite);
-        }
-        event.finish();
-      }
+      if (r.botplayHit) attemptBotPlayHit(note);
       if (!r.cont) continue;
 
       // This becomes true when the note leaves the hit window.
       // It might still be on screen.
       if (note.hasMissed && !note.handledMiss)
       {
+        if (note.botPlayAttempted)
+        {
+          note.handledMiss = true;
+          if (note.holdNoteSprite != null) note.holdNoteSprite.handledMiss = true;
+          continue;
+        }
+
         // Call an event to allow canceling the note miss.
         // NOTE: This is what handles the character animations!
         var event:NoteScriptEvent = NoteScriptEvent.get(NOTE_MISS, note, Constants.HEALTH_MISS_PENALTY, Highscore.tallies.combo, true);
@@ -3237,6 +3237,59 @@ class PlayState extends MusicBeatSubState
     }
   }
 
+  function attemptBotPlayHit(note:NoteSprite):Void
+  {
+    if (note.botPlayAttempted) return;
+    note.botPlayAttempted = true;
+    final key = botPlayNotes.keyFor(note);
+    if (!botPlayNotes.shouldHit(note, key)) return;
+
+    var judgement = 'perfect';
+    var comboCount = 0;
+    var comboBreak = false;
+    #if (sys && FEATURE_DEBUG_FUNCTIONS)
+    if (testJudgements)
+    {
+      judgement = ['sick', 'good', 'bad', 'shit'][testJudgementIndex % 4];
+      comboCount = ++testJudgementIndex;
+      comboBreak = judgement == 'bad' || judgement == 'shit';
+      if (testJudgementIndex <= 4) trace('[Origin judgement test] Dispatching $judgement with zero score.');
+    }
+    #end
+    var event = HitNoteScriptEvent.get(note, 0.0, 0, judgement, comboBreak, comboCount);
+    dispatchPlayerNoteHit(event, key);
+    if (!event.eventCanceled && note.alive && !note.hasBeenHit)
+    {
+      playerStrumline.hitNote(note);
+      if (note.holdNoteSprite != null)
+      {
+        note.holdNoteSprite.scoreable = false;
+        playerStrumline.playNoteHoldCover(note.holdNoteSprite);
+      }
+    }
+    event.finish();
+  }
+
+  function dispatchPlayerNoteHit(event:HitNoteScriptEvent, key:Null<String>):Void
+  {
+    if (key == null)
+    {
+      dispatchEvent(event, false);
+      return;
+    }
+    final healthBefore = health;
+    final scoreBefore = songScore;
+    final missesBefore = Highscore.tallies.missed;
+    final comboBreakBefore = event.isComboBreak;
+
+    dispatchEvent(event, false);
+    if (health < healthBefore || songScore < scoreBefore || Highscore.tallies.missed > missesBefore
+      || (!comboBreakBefore && (event.healthChange < 0 || event.score < 0 || event.isComboBreak)))
+    {
+      botPlayNotes.rememberPenalty(key);
+    }
+  }
+
   function handleSkippedNotes():Void
   {
     for (note in playerStrumline.notes.members)
@@ -3266,7 +3319,7 @@ class PlayState extends MusicBeatSubState
     if (inputPressQueue.length + inputReleaseQueue.length == 0) return;
 
     // Ignore inputs during cutscenes.
-    if (isInCutscene || disableKeys)
+    if (isInCutscene || disableKeys || isBotPlayMode)
     {
       inputPressQueue = [];
       inputReleaseQueue = [];
@@ -3290,9 +3343,6 @@ class PlayState extends MusicBeatSubState
       var isAlreadyHeld = playerStrumline.isKeyHeld(input.noteDirection);
 
       playerStrumline.pressKey(input.noteDirection, input.keyCode);
-
-      // Don't credit or penalize inputs in Bot Play.
-      if (isBotPlayMode) continue;
 
       var notesInDirection:Array<NoteSprite> = notesByDirection[input.noteDirection];
 
@@ -3398,7 +3448,7 @@ class PlayState extends MusicBeatSubState
       noteDiff,
       daRating == 'sick'
     );
-    dispatchEvent(event, false);
+    dispatchPlayerNoteHit(event, botPlayNotes.keyFor(note));
 
     // Calling event.cancelEvent() skips all the other logic! Neat!
     if (event.eventCanceled)
@@ -3802,13 +3852,10 @@ class PlayState extends MusicBeatSubState
       // adds current song data into the tallies for the level (story levels)
       Highscore.talliesLevel = Highscore.combineTallies(Highscore.tallies, Highscore.talliesLevel);
 
-      #if FEATURE_NEWGROUNDS
-      Leaderboards.submitSongScore(currentSong.id, suffixedDifficulty, Std.int(songScore));
-      #end
-
-      if (!isPracticeMode && !isBotPlayMode)
+      if (!isPracticeMode && !usedBotPlay)
       {
         #if FEATURE_NEWGROUNDS
+        Leaderboards.submitSongScore(currentSong.id, suffixedDifficulty, Std.int(songScore));
         Events.logCompleteSong(currentSong.id, currentVariation);
         #end
 
@@ -3827,7 +3874,7 @@ class PlayState extends MusicBeatSubState
 
     #if FEATURE_NEWGROUNDS
     // Only award medals if we are LEGIT.
-    if (!isPracticeMode && !isBotPlayMode && !isChartingMode && currentSong.validScore)
+    if (!isPracticeMode && !usedBotPlay && !isChartingMode && currentSong.validScore)
     {
       // Award a medal for beating at least one song on any difficulty on a Friday.
       if (Date.now().getDay() == 5) Medals.award(FridayNight);
@@ -3869,6 +3916,7 @@ class PlayState extends MusicBeatSubState
     {
       isNewHighscore = false;
 
+      if (usedBotPlay) PlayStatePlaylist.campaignUsedBotPlay = true;
       PlayStatePlaylist.campaignScore += Std.int(songScore);
 
       // Pop the next song ID from the list.
@@ -3877,7 +3925,9 @@ class PlayState extends MusicBeatSubState
 
       if (targetSongId == null)
       {
-        if (currentSong.validScore)
+        usedBotPlay = PlayStatePlaylist.campaignUsedBotPlay;
+        PlayStatePlaylist.campaignUsedBotPlay = false;
+        if (currentSong.validScore && !usedBotPlay)
         {
           var data = {
             score: PlayStatePlaylist.campaignScore,
@@ -3993,7 +4043,7 @@ class PlayState extends MusicBeatSubState
     {
       if (isSubState)
       {
-        if (isPlaytestResults && !isBotPlayMode)
+        if (isPlaytestResults && !usedBotPlay)
         {
           moveToResultsScreen(false, prevScoreData);
         }
@@ -4216,7 +4266,7 @@ class PlayState extends MusicBeatSubState
       },
       isNewHighscore: isNewHighscore,
       isPracticeMode: isPracticeMode,
-      isBotPlayMode: isBotPlayMode,
+      isBotPlayMode: usedBotPlay,
     });
     this.persistentDraw = false;
     openSubState(res);
