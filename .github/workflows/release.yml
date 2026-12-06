@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      promote_existing_release:
+        description: '校验安装包后将现有预发布转为正式版，并通知旧客户端'
+        required: false
+        type: boolean
+        default: false
       original_release_metadata:
         description: '重建已删除的 Release 时，传入此前备份的元数据 JSON'
         required: false
@@ -37,10 +42,16 @@ jobs:
         id: parse-version
         env:
           VERSION_INPUT: ${{ inputs.version_input }}
+          PROMOTE_EXISTING: ${{ inputs.promote_existing_release }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing_release }}
         run: |
           read -r version_name version_number extra <<< "$VERSION_INPUT"
           if [[ ! "$version_name" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ || ! "$version_number" =~ ^[0-9]+([.][0-9]+)?$ || -n "$extra" ]]; then
             echo '::error::Expected a version name and numeric version, for example 1.2.5 4.0.'
+            exit 1
+          fi
+          if [[ "$PROMOTE_EXISTING" == 'true' && "$REPLACE_EXISTING" != 'true' ]]; then
+            echo '::error::Promoting an existing release requires replace_existing_release.'
             exit 1
           fi
           
@@ -56,14 +67,6 @@ jobs:
           echo "version_name=$version_name" >> $GITHUB_OUTPUT
           echo "version_number=$version_number" >> $GITHUB_OUTPUT
           echo "version_number_int_with_timestamp=$version_number_int_with_timestamp" >> $GITHUB_OUTPUT
-
-      - name: Update gitVersion.txt
-        run: |
-          echo "Updating gitVersion.txt..."
-          echo "${{ steps.parse-version.outputs.version_name }}" > gitVersion.txt
-          echo "${{ steps.parse-version.outputs.version_number }}" >> gitVersion.txt
-          echo "Updated gitVersion.txt content:"
-          cat gitVersion.txt
 
       - name: Update Project.xml
         run: |
@@ -89,7 +92,7 @@ jobs:
         run: |
           git config --local user.email "actions@github.com"
           git config --local user.name "GitHub Actions"
-          git add gitVersion.txt Project.xml source/states/mainMenuState/MainMenuState.hx
+          git add Project.xml source/states/mainMenuState/MainMenuState.hx
     
           if git diff --cached --quiet; then
             echo "No changes to commit"
@@ -406,3 +409,56 @@ jobs:
               ...context.repo, release_id: id, name: release.name, body: release.body,
               draft: release.draft, prerelease: release.prerelease, make_latest: isLatest ? 'true' : 'false'
             });
+
+      - name: Publish stable release and update client feed
+        if: ${{ !inputs.replace_existing_release || inputs.promote_existing_release }}
+        uses: actions/github-script@v9
+        env:
+          PROMOTE_EXISTING: ${{ inputs.promote_existing_release }}
+          VERSION_NAME: ${{ needs.update-versions.outputs.version_name }}
+          VERSION_NUMBER: ${{ needs.update-versions.outputs.version_number }}
+        with:
+          script: |
+            const fs = require('fs');
+            const tag = process.env.RELEASE_TAG;
+            const {data: release} = await github.rest.repos.getReleaseByTag({...context.repo, tag});
+            const {data: tagRef} = await github.rest.git.getRef({...context.repo, ref: `tags/${tag}`});
+            if (tagRef.object.sha !== process.env.BUILD_SHA || release.draft) {
+              throw new Error('Expected a published release tagged at the build commit');
+            }
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...context.repo, release_id: release.id});
+            for (const name of JSON.parse(process.env.RELEASE_ASSETS)) {
+              const size = fs.statSync(`artifacts/${name}`).size;
+              if (!assets.some(asset => asset.name === name && asset.size === size && asset.state === 'uploaded')) {
+                throw new Error(`Missing or incomplete release asset: ${name}`);
+              }
+            }
+
+            const versionName = process.env.VERSION_NAME;
+            const versionNumber = process.env.VERSION_NUMBER;
+            const feed = {...context.repo, path: 'gitVersion.txt'};
+            const {data: currentFeed} = await github.rest.repos.getContent({...feed, ref: 'main'});
+            const currentText = Buffer.from(currentFeed.content, 'base64').toString('utf8');
+            if (Number(currentText.split('\n')[1]?.trim()) > Number(versionNumber)) {
+              throw new Error('A newer update is already announced');
+            }
+
+            if (process.env.PROMOTE_EXISTING === 'true') {
+              const body = (release.body ?? '')
+                .replace('This prerelease covers the changes since **1.2.1-HotFix-2**. Installer downloads will be published separately after the Lime builds finish.',
+                         'This release covers the changes since **1.2.1-HotFix-2**. Download the build for your platform under Assets.')
+                .replace('本次预发布整理了 **1.2.1-HotFix-2** 以来的更新。安装包等 Lime 编译完成后另行发布。',
+                         '本次发布整理了 **1.2.1-HotFix-2** 以来的更新。请在附件区下载对应平台的版本。');
+              await github.rest.repos.updateRelease({...context.repo, release_id: release.id,
+                body, prerelease: false, make_latest: 'true'});
+            }
+            const {data: latest} = await github.rest.repos.getLatestRelease(context.repo);
+            if (latest.id !== release.id || latest.prerelease || latest.draft) {
+              throw new Error('The built release is not the latest stable release');
+            }
+
+            // Older clients parse the start of line one. Current clients compare line two.
+            const text = `${versionNumber} (${versionName})\n${versionNumber}\n`;
+            if (text === currentText) return;
+            await github.rest.repos.createOrUpdateFileContents({...feed, branch: 'main', sha: currentFeed.sha,
+              message: `chore: Announce NovaFlare Engine ${versionName} update`, content: Buffer.from(text).toString('base64')});

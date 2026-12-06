@@ -12,9 +12,9 @@ import subprocess
 COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
-def run(*args):
+def run(*args, timeout=120):
     result = subprocess.run(
-        args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120
+        args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
     )
     if result.returncode:
         message = result.stderr.strip() or result.stdout.strip()
@@ -73,7 +73,7 @@ def verify(source, repair, global_hmm):
         if actual != expected and repair:
             print(f"Reinstalling {name}: {actual or 'not a Git checkout'} -> {expected}", flush=True)
             haxelib = ["haxelib", "--global"] if global_hmm else ["haxelib"]
-            run(*haxelib, "run", "hmm", "reinstall", "--force", name)
+            run(*haxelib, "run", "hmm", "reinstall", "--force", name, timeout=900)
             actual = installed_commit(dependency)
         if actual != expected:
             raise RuntimeError(f"{name}: expected {expected}, loaded {actual or 'no Git checkout'}")
