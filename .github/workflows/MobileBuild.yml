@@ -325,7 +325,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Lime native rebuild failed' }
 
       - name: Compile iOS
-        run: haxelib run lime build ios -arm64 -nosign -Dcommit_sha=$(git rev-parse --short HEAD)
+        run: haxelib run lime build ios -eval -arm64 -nosign -Dcommit_sha=$(git rev-parse --short HEAD)
         
       - name: Make IPA And iOS Zip
         run: |
