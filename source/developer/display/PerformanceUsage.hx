@@ -7,7 +7,6 @@ import lime.system.CFFI;
 #if (cpp && windows)
 @:cppFileCode('
 #include <windows.h>
-#include <thread>
 static double nfFrameProcessCpuMs() {
     FILETIME created, exited, kernel, user;
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return -1.0;
@@ -22,7 +21,6 @@ static double nfFrameProcessCpuMs() {
 #elseif (cpp && (android || linux || mac || ios))
 @:cppFileCode('
 #include <time.h>
-#include <thread>
 static double nfFrameProcessCpuMs() {
 #ifdef CLOCK_PROCESS_CPUTIME_ID
     timespec time;
@@ -45,7 +43,6 @@ class PerformanceUsage
     var lastFrameAt = -1.0;
     var sampleStartedAt = -1.0;
     var sampleStartedCpu = -1.0;
-    var logicalCpuCount = 0;
 
     #if (cpp && sys && lime_cffi && !disable_cffi)
     var nativeGpuUsage:Bool->Float;
@@ -71,12 +68,10 @@ class PerformanceUsage
         if (sampleStartedAt >= 0 && elapsed < SampleIntervalMs) return;
 
         final processCpu = processCpuMs();
-        if (logicalCpuCount == 0) logicalCpuCount = getLogicalCpuCount();
-        // The process clock sums CPU time across threads. Capacity covers the same
-        // frame interval across all logical CPUs reported by the host.
+        // One fully occupied core contributes one millisecond of process CPU time per millisecond elapsed.
         cpu = sampleStartedAt < 0 || sampleStartedCpu < 0
             ? null
-            : budgetPercent(processCpu - sampleStartedCpu, elapsed * logicalCpuCount);
+            : budgetPercent(processCpu - sampleStartedCpu, elapsed);
         sampleStartedAt = stamp;
         sampleStartedCpu = processCpu;
     }
@@ -93,16 +88,6 @@ class PerformanceUsage
     {
         if (!Math.isFinite(work) || !Math.isFinite(elapsed) || work < 0 || elapsed <= 0) return null;
         return Math.min(100, 100 * work / elapsed);
-    }
-
-    static function getLogicalCpuCount():Int
-    {
-        #if (cpp && (windows || android || linux || mac || ios))
-        final count:Int = untyped __cpp__('static_cast<int>(std::thread::hardware_concurrency())');
-        return count > 0 ? count : 1;
-        #else
-        return 1;
-        #end
     }
 
     static function processCpuMs():Float

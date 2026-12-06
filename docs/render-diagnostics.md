@@ -53,7 +53,7 @@ haxelib run lime build tools/tests/render-geometry/Project.xml windows -64
 
 执行 `tools/setup-novaflare-render-dependencies.ps1 -Component FocusCadence` 安装 Flixel 的失焦帧率补丁，然后重新构建游戏。测试自动暂停的失焦与恢复行为时，从普通游戏启动，留空 `NOVAFLARE_UPDATE_RATE` 和 `NOVAFLARE_DRAW_RATE`，分别观察 SDL 更新和绘制周期。安装移动虚拟指针的触摸事件过滤时，执行 `tools/setup-novaflare-render-dependencies.ps1 -Component VirtualPointer`，并重建移动端 Lime 和游戏。
 
-FPS 面板的数值刷新间隔可在图形设置中调整，默认 100 毫秒，范围为 100 到 2000 毫秒。展开的开发者折线图每 100 毫秒绘制一次，CPU 每 500 毫秒采样一次，内存每秒采样一次。CPU 占用是游戏进程各线程的 CPU 时间之和，占同一采样窗口内系统报告的所有逻辑核心可用时间的比例。GPU 使用异步 OpenGL 计时结果，计时区间在交换缓冲区前结束，分母取对应的实际换帧间隔。CPU 和 GPU 的文字各自随占用升高从绿色过渡到红色。启用 GPU 计时需要安装 `RenderThreadRepair` 依赖补丁并重建 Lime。使用底部 `Prev`、`Next` 切换图表。切换游戏界面时保留选中的图表，采样暂时中断时用 `—` 显示当前值，恢复采样后继续绘制。
+FPS 面板的数值刷新间隔可在图形设置中调整，默认 100 毫秒，范围为 100 到 2000 毫秒。展开的开发者折线图每 100 毫秒绘制一次，CPU 每 500 毫秒采样一次，内存每秒采样一次。CPU 占用按一个核心的容量计算，用采样窗口内游戏进程各线程累计的 CPU 时间除以实际经过的时间。进程用满一个核心时显示 100%，超过一个核心时显示上限仍为 100%。GPU 使用异步 OpenGL 计时结果，计时区间在交换缓冲区前结束，分母取对应的实际换帧间隔。CPU 和 GPU 的文字各自随占用升高从绿色过渡到红色。启用 GPU 计时需要安装 `RenderThreadRepair` 依赖补丁并重建 Lime。使用底部 `Prev`、`Next` 切换图表。切换游戏界面时保留选中的图表，采样暂时中断时用 `—` 显示当前值，恢复采样后继续绘制。
 
 在 Origin 开启 `Trace Console` 时，NovaFlare 的共用 FPS 面板自动展开折线图。面板隐藏时保持隐藏。
 
