@@ -735,7 +735,7 @@ class FreeplayState extends MusicBeatState
 					}
 				}
 				
-				if (controls.ACCEPT && searchButton.onSearchChange == null) 			
+				if (controls.ACCEPT && !searchButton.hasFocus && !searchJustUnfocused)
 				{
 					if (curSelected != SongRect.openRect.id) {
 						songGroup[curSelected].changeSelectAll();
