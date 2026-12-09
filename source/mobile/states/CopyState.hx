@@ -18,7 +18,9 @@ class CopyState extends MusicBeatState
 {
 	public static var locatedFiles:Array<String> = [];
 	public static var maxLoopTimes:Int = 0;
-	public static var to:String = '';
+	// iOS 的 cwd 停在只读的 bundle 根，必须给出绝对目标目录；Android 依赖
+	// setupMobileStorage 设好的外部存储 cwd，保持空串即可。
+	public static var to:String = #if ios SUtil.getStorageDirectory() #else '' #end;
 	#if ios
 	static inline final IOS_COPY_ATTEMPTED_FIELD:String = 'novaFlareIOSCopyStateAttempted';
 
@@ -322,6 +324,26 @@ class CopyState extends MusicBeatState
 				return pathBytes;
 		}
 
+		// iOS 的 cwd 在 bundle/assets 下，而 manifest 里的 path 以 bundle 根为基准
+		// （assets/assets/...），相对路径会多出一层，需要按 bundle 根再试一次。
+		if (path != null && path != '')
+		{
+			var bundlePath = lime.system.System.applicationDirectory + '/' + path;
+			if (FileSystem.exists(bundlePath))
+			{
+				var bundleBytes = try
+				{
+					File.getBytes(bundlePath);
+				}
+				catch (_:Dynamic)
+				{
+					null;
+				}
+				if (bundleBytes != null)
+					return bundleBytes;
+			}
+		}
+
 		// Assets.getBytes() only accepts assets declared as BINARY. Images,
 		// sounds and fonts have other manifest types even though their original
 		// packaged files still need to be copied byte-for-byte. Read through the
@@ -390,8 +412,12 @@ class CopyState extends MusicBeatState
 	{
 		locatedFiles = OpenflAssets.list();
 		// removes unwanted assets
-		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/') && !folder.contains('assets/shared/images/menuExtendHide/'));
-		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/'));
+		// Embed assets have no bundle path to copy from and would fail with
+		// "Invalid Cast" in getFileBytes; they are already inside the executable.
+		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
+			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& OpenflAssets.getPath(folder) != null);
+		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && OpenflAssets.getPath(folder) != null);
 		locatedFiles = assets.concat(mods);
 
 		var filesToRemove:Array<String> = [];
@@ -462,8 +488,9 @@ class CopyState extends MusicBeatState
 		// byte-for-byte bundle file to expose in Documents and must never enter
 		// the iOS copy queue (36 PNGs otherwise fail with "Invalid Cast").
 		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
-			&& !folder.contains('assets/shared/images/menuExtendHide/'));
-		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/'));
+			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& OpenflAssets.getPath(folder) != null);
+		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && OpenflAssets.getPath(folder) != null);
 		locatedFiles = assets.concat(mods);
 
 		var filesToRemove:Array<String> = [];
