@@ -28,7 +28,10 @@ class VirtualPointerEditorStyle
     public function new()
     {
         final path = Paths.font(Language.getPhrase('fontName', 'chillax') + '.ttf');
-        font = Assets.exists(path, FONT) ? Assets.getFont(path) : null;
+        final loaded = Assets.exists(path, FONT) ? Assets.getFont(path) : null;
+        // 字体读不到时 Assets.getFont 仍会返回对象，只是 native 句柄为空；
+        // 拿它调 getGlyphs 会在 lime 原生层解引用空指针。
+        font = (loaded != null && loaded.src != null) ? loaded : null;
     }
 
     public static function roundRect(ink:Graphics, area:Rectangle, paint:PointerEditorPaint):Void

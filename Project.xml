@@ -148,7 +148,10 @@
 
 	<!-- Assets -->
 	
-	<assets path="assets/fonts" embed="false"/>
+	<!-- iOS 上 Assets.getFont 拿到的对象 native 句柄为空（字体必须内嵌才取得到），
+	     其它平台继续走外部文件，避免包体变大。 -->
+	<assets path="assets/fonts" embed="true" if="ios"/>
+	<assets path="assets/fonts" embed="false" unless="ios"/>
 	<assets path="assets/mobile" library="codename_mobile" if="mobile"/>
 	<!-- Small CNE Week 6 fallback. External CodeName assets remain higher
 	     priority; these files only fill incomplete legacy asset packs. -->
