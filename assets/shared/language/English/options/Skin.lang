@@ -4,23 +4,14 @@ Skin => Skin
 Note => Note
 
 noteSkin => Note Skin
-noteSystem => Note Shading
-noteSystem-auto => Auto
-noteSystem-legacy => Legacy (HSV)
-noteSystem-new => New (RGB)
+noteRGB => Note RGB
+noteColorSwap => Note HSV
 NotesSubState => Note Color Setup
 NotesSubStateLegacy => Legacy Color Setup
-
-note_hsv_title => Legacy Note HSV Colors
-note_hsv_desc => Only affects legacy (pre-colored) note skins. RGB note skins use the RGB palette instead.
-note_hsv_hue => HUE
-note_hsv_sat => SATURATION
-note_hsv_brt => BRIGHTNESS
-note_hsv_tip => CLICK: select (again: adjust)    WHEEL: adjust    UP/DOWN: lane    LEFT/RIGHT: channel    ACCEPT: adjust    RESET: reset    type 0-9 / -
 
 Splash => Splash
 
 showSplash => Show Splash
 splashSkin => Splash Skin
-splashSystem => Splash Shading
+splashRGB => Splash RGB
 splashAlpha => Splash Alpha

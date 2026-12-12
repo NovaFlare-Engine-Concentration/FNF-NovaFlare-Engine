@@ -1,7 +1,6 @@
 package games.objects;
 
 import flixel.FlxBasic;
-import flixel.graphics.FlxGraphic;
 
 import general.backend.InputFormatter;
 import general.backend.animation.PsychAnimationController;
@@ -9,15 +8,12 @@ import general.backend.animation.PsychAnimationController;
 import general.shaders.RGBPalette;
 import general.shaders.RGBPalette.RGBShaderReference;
 import general.shaders.ColorSwap;
-import general.shaders.NoteHSV;
-import general.backend.NoteSkinStyle;
 
 class StrumNote extends FlxSprite
 {
 	public var rgbShader:RGBShaderReference;
 
 	public var resetAnim:Float = 0;
-	// 保留字段供旧模组读取；着色已统一走 playAnim() + shaders.NoteHSV，不再每实例建 ColorSwap
 	public var colorSwap:ColorSwap;
 	private var noteData:Int = 0;
 
@@ -28,7 +24,6 @@ class StrumNote extends FlxSprite
 	public var trackedScale:Float = 0.7;
 	public var player:Int;
 	private var initialWidth:Float = 0;
-	final previewMania:Null<Int>;
 
 	public var texture(default, set):String = null;
 
@@ -43,34 +38,30 @@ class StrumNote extends FlxSprite
 	}
 
 	public var useRGBShader:Bool = true;
-	public var noteStyle:String = NoteSkinStyle.RGB;
-	// legacy 体系的 HSV 只在生成时挂一次（0.6.x 行为），之后 playAnim 不再碰 shader 槽位
-	var hsvAttached:Bool = false;
-	// auto + 谱面 disableNoteRGB：RGB、HSV 都不挂
-	var shaderDisabled:Bool = false;
 
-	/** forceSkin：直接指定贴图（编辑器预览用，绕过谱面 arrowSkin / 玩家皮肤解析） */
-	public function new(x:Float, y:Float, leData:Int, player:Int, ?forceSkin:String = null, ?preview:{final mania:Int;})
+	public function new(x:Float, y:Float, leData:Int, player:Int)
 	{
-		previewMania = preview?.mania;
 		animation = new PsychAnimationController(this);
 
-		var arrowRGBIndex = getIndex(getMania(), leData);
+		rgbShader = new RGBShaderReference(this, Note.initializeGlobalRGBShader(leData));
+		rgbShader.enabled = false;
+		if (PlayState.SONG != null && (PlayState.SONG.disableNoteRGB || !ClientPrefs.data.noteRGB || ClientPrefs.data.noteColorSwap))
+			useRGBShader = false;
+		if (ClientPrefs.data.noteColorSwap){
+		colorSwap = new ColorSwap();
+		shader = colorSwap.shader;
+		}
+		//先不改mania，要魔改的玩意好像还不少呢，先加上再说		//算了懒了，能跑起来就不改了————卡昔233
+		var mania = 3;
+		if (PlayState.SONG != null)
+			mania = PlayState.SONG.mania;
+
+		var arrowRGBIndex = getIndex(mania, leData);
 
 		var arr:Array<FlxColor> = ClientPrefs.data.arrowRGB[arrowRGBIndex];
 
 		if (PlayState.isPixelStage)
 			arr = ClientPrefs.data.arrowRGBPixel[arrowRGBIndex];
-
-		final palette = previewMania == null ? Note.initializeGlobalRGBShader(leData) : new RGBPalette();
-		if (previewMania != null)
-		{
-			palette.r = arr[0];
-			palette.g = arr[1];
-			palette.b = arr[2];
-		}
-		rgbShader = new RGBShaderReference(this, palette);
-		rgbShader.enabled = false;
 
 		@:bypassAccessor
 		{
@@ -84,50 +75,42 @@ class StrumNote extends FlxSprite
 		this.noteData = leData;
 		super(x, y);
 
-		var skin:String = forceSkin;
-		if (skin == null || skin.length == 0)
-		{
-			skin = Note.getNoteSkinPath();
-			var postfix = PlayState.isPixelStage ? Note.getNoteSkinPostfix(skin) : Note.getNoteSkinPostfix();
-			if (postfix.length > 0 && NoteSkinStyle.exists(skin + postfix)) skin += postfix;
-		}
+		var skin:String = null;
+		var pixelPath:String = PlayState.isPixelStage ? 'pixelUI/' : '';
 
-		texture = PlayState.isPixelStage ? NoteSkinStyle.pixelKey(skin) : skin;
+		if (Note.loadedNote.get(Note.getLoadDataKey(Note.defaultNoteSkin, '')) == null || Note.loadedNote.get(Note.getLoadDataKey(Note.defaultNoteSkin, '')).skin == null)
+			Note.init();
+
+		skin = pixelPath + Note.loadedNote.get(Note.getLoadDataKey(Note.defaultNoteSkin, '')).skin + Note.loadedNote.get(Note.getLoadDataKey(Note.defaultNoteSkin, '')).skinPostfix;
+			
+		texture = skin; // Load texture and anims
 		scrollFactor.set();
 
-		playAnim('static');
+		shaderInit();
 	}
 
 	public function reloadNote()
 	{
-		var styleBase:String = texture;
-		var pixelGraphic:FlxGraphic = null;
-		if (PlayState.isPixelStage)
-		{
-			if (!NoteSkinStyle.exists(styleBase)) styleBase = Note.initSkin;
-			pixelGraphic = Paths.image(NoteSkinStyle.pixelKey(styleBase));
-			if (pixelGraphic == null) return;
-		}
-
 		var lastAnim:String = null;
 		if (animation.curAnim != null)
 			lastAnim = animation.curAnim.name;
 
-		noteStyle = Note.getNoteStyle(styleBase);
-		useRGBShader = (noteStyle != NoteSkinStyle.LEGACY);
-		// auto + 谱面 disableNoteRGB：谱面说啥就是啥，RGB、HSV 都不挂（与 Note.updateNoteShader 同一条规则）
-		shaderDisabled = (NoteSkinStyle.noteMode() == NoteSkinStyle.AUTO
-			&& PlayState.SONG != null && PlayState.SONG.disableNoteRGB);
-		// 换了贴图，HSV 需要重新挂一次
-		hsvAttached = false;
-
-		final mania = getMania();
+		var mania = 3;
+		if (PlayState.SONG != null) mania = PlayState.SONG.mania;
 
 		if (PlayState.isPixelStage)
 		{
-			loadGraphic(pixelGraphic, true, Math.floor(pixelGraphic.width / 4), Math.floor(pixelGraphic.height / 5));
+			loadGraphic(Paths.image(texture));
+			width = width / 4;	//idk
+			height = height / 5;
+			loadGraphic(Paths.image(texture), true, Math.floor(width), Math.floor(height));
+
 			antialiasing = false;
+
+			antialiasing = false;
+
 			initialWidth = width;
+			//trace(initialWidth);
 
 			var pixelScale:Float = ExtraKeysHandler.instance.data.pixelScales != null && mania < ExtraKeysHandler.instance.data.pixelScales.length ? ExtraKeysHandler.instance.data.pixelScales[mania] : 0.7;
 			setGraphicSize((width * (pixelScale + 0.3)) * PlayState.daPixelZoom);
@@ -186,13 +169,12 @@ class StrumNote extends FlxSprite
 	public function postAddedToGroup()
 	{
 		playAnim('static');
-		final mania = getMania();
 		var padding:Float = 0;
 		var minPaddingStartThresh:Int = 4;
 		// if (PlayState.isPixelStage) minPaddingStartThresh = 3;
-		if (mania > minPaddingStartThresh)
+		if (PlayState.SONG.mania > minPaddingStartThresh)
 		{
-			padding = 4 * (mania - minPaddingStartThresh);
+			padding = 4 * (PlayState.SONG.mania - minPaddingStartThresh);
 			if (padding > 8)
 				padding = 8;
 		}
@@ -215,11 +197,10 @@ class StrumNote extends FlxSprite
 	public function centerStrum(maniaThresh:Int, padding:Float)
 	{
 		var sWidth = /*(PlayState.isPixelStage && PlayState.SONG.mania > maniaThresh) ? (180 + ((10 + (5 * (PlayState.SONG.mania - maniaThresh))) * (PlayState.SONG.mania - maniaThresh))) : */ Note.swagWidthUnscaled;
-		final mania = getMania();
 		if (!ClientPrefs.data.middleScroll)
 		{
 			x = player == 0 ? 320 : 960;
-			x += ((sWidth * trackedScale) - padding) * (-((mania + 1) / 2) + noteData);
+			x += ((sWidth * trackedScale) - padding) * (-((PlayState.SONG.mania + 1) / 2) + noteData);
 		}
 		else
 		{
@@ -229,17 +210,12 @@ class StrumNote extends FlxSprite
 			else
 			{
 				x = 320;
-				if (noteData > Math.floor((mania / 2)))
+				if (noteData > Math.floor((PlayState.SONG.mania / 2)))
 					x = 960;
 			}
-			x += ((sWidth * trackedScale) - padding) * (-((mania + 1) / 2) + noteData);
+			x += ((sWidth * trackedScale) - padding) * (-((PlayState.SONG.mania + 1) / 2) + noteData);
 		}
 		// trace(padding);
-	}
-
-	inline function getMania():Int
-	{
-		return previewMania ?? PlayState.SONG?.mania ?? 3;
 	}
 
 	override function update(elapsed:Float)
@@ -264,22 +240,18 @@ class StrumNote extends FlxSprite
 			centerOffsets();
 			centerOrigin();
 		}
-
-		if (shaderDisabled) return;
-
 		if (useRGBShader)
-		{
-			// RGB 体系保持 0.7+ 行为：静态箭头是灰色占位不染色，按下/确认帧才挂 RGB。
-			// 模组中途把 sprite.shader 换成自己的（轨道 glitch 之类）是模组自己的事，
-			// confirm 时 set_enabled 会把槽位要回来 —— 那是 0.7 的固有语义，模组自己兼容。
 			rgbShader.enabled = (animation.curAnim != null && animation.curAnim.name != 'static');
-		}
-		else if (!hsvAttached)
-		{
-			// legacy 体系保持 0.6.x 行为：HSV 只在生成时挂这一次（static 也挂），全 0 不挂；
-			// 之后 playAnim 不再碰槽位，模组换 shader 引擎不抢。
-			hsvAttached = true;
-			NoteHSV.apply(this, noteData);
+		else if (ClientPrefs.data.noteColorSwap){
+			if(animation.curAnim == null || animation.curAnim.name == 'static') {
+			colorSwap.hue = 0;
+			colorSwap.saturation = 0;
+			colorSwap.brightness = 0;
+			} else {
+			colorSwap.hue = ClientPrefs.data.arrowHSV[noteData % 4][0] / 360;
+			colorSwap.saturation = ClientPrefs.data.arrowHSV[noteData % 4][1] / 100;
+			colorSwap.brightness = ClientPrefs.data.arrowHSV[noteData % 4][2] / 100;
+			}
 		}
 	}
 	
@@ -289,6 +261,16 @@ class StrumNote extends FlxSprite
 
 	public function getAnimSet(index:Int) {
 		return ExtraKeysHandler.instance.data.animations[index];
+	}
+
+	private function shaderInit() {
+		if (this.useRGBShader)
+			rgbShader.enabled = false;
+		else if (ClientPrefs.data.noteColorSwap){
+			colorSwap.hue = 0;
+			colorSwap.saturation = 0;
+			colorSwap.brightness = 0;
+		}
 	}
 }
 

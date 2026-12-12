@@ -4,7 +4,8 @@ Skin => Skin
 Note => Note
 
 noteSkin => Change your current noteSkin
-noteSystem => Auto detects whether the skin needs RGB or legacy HSV; Legacy forces HSV for pre-0.7 baked skins; New forces RGB for 0.7+ channel-mask skins
+noteRGB => RGB for Note
+noteColorSwap => Use HSV Coloring like old psych for Note
 NotesSubState => Note color setup
 NotesSubStateLegacy => Note HSV setup
 
@@ -12,5 +13,5 @@ Splash => Splash
 
 showSplash => Show on sick/marvelous judge
 splashSkin => Change your current splashSkin
-splashSystem => Shading system for splashes, same meaning as Note Shading
+splashRGB => RGB for Splash
 splashAlpha => Alpha

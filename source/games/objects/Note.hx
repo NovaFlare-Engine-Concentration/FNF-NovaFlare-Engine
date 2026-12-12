@@ -7,8 +7,6 @@ import general.backend.animation.PsychAnimationController;
 import general.shaders.RGBPalette;
 import general.shaders.ColorSwap;
 import general.shaders.RGBPalette.RGBShaderReference;
-import general.shaders.NoteHSV;
-import general.backend.NoteSkinStyle;
 
 import developer.editors.EditorPlayState;
 
@@ -95,15 +93,7 @@ class Note extends FlxSprite
 
 	public static var globalRgbShaders:Array<RGBPalette> = [];
 
-	// 保留字段供旧模组读取；着色已统一走 updateNoteShader() + shaders.NoteHSV，不再每实例建 ColorSwap
 	public var colorSwap:ColorSwap;
-
-	// 本音符的着色体系与当前贴图：noteStyle 决定走 RGBPalette 还是 HSV(ColorSwap)，见 updateNoteShader()
-	public var noteStyle:String = NoteSkinStyle.RGB;
-	public var skinPath:String = '';
-	public var useRGBShader:Bool = true;
-	// shader 槽位一生只拍板一次（构造时的第一次判定），之后引擎不再碰；见 updateNoteShader()
-	var shaderDecided:Bool = false;
 
 	public var inEditor:Bool = false;
 
@@ -211,10 +201,13 @@ class Note extends FlxSprite
 
 	private function set_noteType(value:String):String
 	{
-		// new 体系要忽略谱面自带的 splashSkin，所以这一级不写进 noteSplashData（见 NoteSplash.resolveSplashTexture）
-		if (NoteSkinStyle.splashMode() != NoteSkinStyle.NEW)
-			noteSplashData.texture = PlayState.SONG != null ? PlayState.SONG.splashSkin : 'noteSplashes/noteSplashes';
+		noteSplashData.texture = PlayState.SONG != null ? PlayState.SONG.splashSkin : 'noteSplashes/noteSplashes';
 		defaultRGB();
+		if (ClientPrefs.data.noteColorSwap){
+		colorSwap.hue = ClientPrefs.data.arrowHSV[noteData % 4][0] / 360;
+		colorSwap.saturation = ClientPrefs.data.arrowHSV[noteData % 4][1] / 100;
+		colorSwap.brightness = ClientPrefs.data.arrowHSV[noteData % 4][2] / 100;
+		}
 		if (noteData > -1 && noteType != value)
 		{
 			switch (value)
@@ -254,7 +247,11 @@ class Note extends FlxSprite
 				Paths.sound(hitsound); // precache new sound for being idiot-proof
 			noteType = value;
 		}
-		// 溅射的 HSV 取值统一由 NoteSplash 侧按轨道从 NoteHSV 取，这里不再预写一份
+		if (ClientPrefs.data.noteColorSwap){
+		noteSplashHue = colorSwap.hue;
+		noteSplashSat = colorSwap.saturation;
+		noteSplashBrt = colorSwap.brightness;
+		}
 		return value;
 	}
 
@@ -318,9 +315,13 @@ class Note extends FlxSprite
 			}
 
 			rgbShader = new RGBShaderReference(this, initializeGlobalRGBShader(noteData));
-			// shader 槽位在这里拍板：贴图已经由 set_texture 载好、noteStyle 已判定（见 reloadNote）。
-			// 一生只决定一次，之后的换贴图 / playAnim 都不再抢槽位，见 updateNoteShader()。
-			updateNoteShader();
+			if (PlayState.SONG != null && (PlayState.SONG.disableNoteRGB || !ClientPrefs.data.noteRGB || ClientPrefs.data.noteColorSwap))
+				rgbShader.enabled = false;
+			if (ClientPrefs.data.noteColorSwap){
+			colorSwap = new ColorSwap();
+			shader = colorSwap.shader;
+
+			}
 			x += swagWidth * (noteData);
 			if (!isSustainNote /* && noteData < colArray.length*/)
 			{ // Doing this 'if' check to fix the warnings on Senpai songs
@@ -420,15 +421,7 @@ class Note extends FlxSprite
 
 	public function reloadNote(texture:String = null, postfix:String = null)
 	{
-		resolveSkinPath(texture, postfix, isSustainNote);
-
-		// 玩家皮肤后缀叠加前的基础贴图：三级回退的层级按它认，别用叠过后缀的路径去比对
-		var styleBase:String = skin;
-		// 贴图定下来了：记下实际用的皮肤、判定着色体系（RGB 掩码贴图 / 烤色 legacy 贴图）。
-		// 判定要把玩家后缀带上 —— noteSkins 里混着 Classic / Stepmania 这种 legacy 皮肤。
-		skinPath = skin + skinPostfix;
-		if (PlayState.isPixelStage) skinPath = NoteSkinStyle.pixelKey(skinPath);
-		noteStyle = getNoteStyle(styleBase, skinPostfix);
+		reloadPath(texture, postfix);
 
 		var lastScaleY:Float = scale.y;
 
@@ -440,13 +433,19 @@ class Note extends FlxSprite
 
 		if (PlayState.isPixelStage)
 		{
-			var sheet = isSustainNote ? NoteSkinStyle.pixelKey(skin + 'ENDS' + skinPostfix) : skinPath;
-			var graphic = Paths.image(sheet, null, false);
-			if (graphic == null) return;
+			skinPixel = skin;
 
-			var rows = isSustainNote ? 2 : 5;
-			loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / rows));
-			if (isSustainNote) originalHeight = graphic.height / rows;
+			if (isSustainNote)
+			{
+				var graphic = Paths.image('pixelUI/' + skinPixel + 'ENDS' + skinPostfix, null, false);
+				loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / 2));
+				originalHeight = graphic.height / 2;
+			}
+			else
+			{
+				var graphic = Paths.image('pixelUI/' + skinPixel + skinPostfix, null, false);
+				loadGraphic(graphic, true, Math.floor(graphic.width / 4), Math.floor(graphic.height / 5));
+			}
 
 			var mania = 3;
 			if (PlayState.SONG != null)
@@ -491,159 +490,52 @@ class Note extends FlxSprite
 
 		if (animName != null)
 			animation.play(animName, true);
-
-		updateNoteShader();
-	}
-
-	/**
-	 * 拍板这张音符挂什么 shader —— **一生只决定一次**（构造时的第一次调用）。
-	 * 一个 sprite 只有一个 shader 槽位，0.6.x / 0.7+ 的共同点是「生成时挂好，之后引擎不再动」，
-	 * 所以这里拍板后就收手：模组中途换 shader（Lua/HScript 直接赋 sprite.shader）引擎不抢回来，
-	 * 换贴图触发的后续 reloadNote 也只换贴图换动画。
-	 *
-	 *   RGB 体系   → RGBPalette 一直挂着（0.7+ 行为）；
-	 *   legacy 体系 → HSV 只挂这一次（0.6.x 行为），全 0 不挂；
-	 *   auto + 谱面 disableNoteRGB → RGB、HSV 都不挂，贴图原样（谱面说啥就是啥）。
-	 */
-	public function updateNoteShader():Void
-	{
-		if (noteData < 0 || rgbShader == null) return;
-		if (shaderDecided) return;
-		shaderDecided = true;
-
-		if (NoteSkinStyle.noteMode() == NoteSkinStyle.AUTO && PlayState.SONG != null && PlayState.SONG.disableNoteRGB)
-		{
-			useRGBShader = false;
-			rgbShader.enabled = false;
-			return;
-		}
-
-		useRGBShader = (noteStyle != NoteSkinStyle.LEGACY);
-		if (useRGBShader)
-		{
-			rgbShader.enabled = true;
-			return;
-		}
-
-		rgbShader.enabled = false;
-		NoteHSV.apply(this, noteData);
-	}
-
-	/**
-	 * 这张贴图该用哪种着色体系。贴图是通道掩码还是烤色图，只有贴图自己知道，所以皮肤优先；
-	 * 谱面的 disableNoteRGB 作为皮肤未声明 / 甄别不出时的兜底（只影响体系判定，
-	 * shader 槽位挂什么由 updateNoteShader 按三态开关拍板）。
-	 *
-	 * postfix 是玩家皮肤后缀。**自动甄别必须看叠加后的实际贴图**：本仓库的
-	 * `NOTE_assets-Classic` / `-Stepmania` 就是混在 noteSkins 里的 legacy 烤色图，
-	 * 只按基础名甄别会把它们当成默认的 RGB 图，给烤色图挂上通道重映射。
-	 * 回退层级判断仍然只看基础名（第 3 级是默认 RGB 皮肤）。
-	 */
-	public static function getNoteStyle(skin:String, ?postfix:String = ''):String
-	{
-		if (PlayState.isPixelStage) skin = NoteSkinStyle.pixelBase(skin);
-		var mode:String = NoteSkinStyle.noteMode();
-		if (mode == NoteSkinStyle.NEW) return NoteSkinStyle.RGB;
-		if (mode == NoteSkinStyle.LEGACY)
-		{
-			// 三级回退落到第 3 级（默认 RGB 皮肤）时不能再套 HSV —— 那等于拿通道掩码当烤色图偏移。
-			return (skin != null && skin.indexOf(defaultNoteSkin) == 0) ? NoteSkinStyle.RGB : NoteSkinStyle.LEGACY;
-		}
-		if (skin == null) skin = '';
-
-		var actual:String = (postfix == null || postfix.length < 1) ? skin : skin + postfix;
-		// 像素皮肤在磁盘上是 images/pixelUI/noteSkins/...，json 声明 / 自动甄别都要按这个前缀去找
-		var key:String = PlayState.isPixelStage ? NoteSkinStyle.pixelKey(actual) : actual;
-
-		var style:String = NoteSkinStyle.declared(key);
-		if (style != null) return style;
-
-		if (PlayState.SONG != null && PlayState.SONG.disableNoteRGB) return NoteSkinStyle.LEGACY;
-
-		style = NoteSkinStyle.resolve(key);
-		return style != null ? style : NoteSkinStyle.RGB;
-	}
-
-	/**
-	 * legacy 体系第二级回退用的旧版图集是否真的可用（文件缺失时这一级视为不存在）。
-	 * 旧版图集在 images 根目录，不带 pixelUI/ 前缀。
-	 */
-	public static function legacyNoteSkinAvailable():Bool
-	{
-		return NoteSkinStyle.exists(NoteSkinStyle.LEGACY_NOTE_SKIN, false);
 	}
 
 	public static var loadedNote:Map<String, {texture:String, postfix:String, skin:String, skinPostfix:String}> = new Map<String, {texture:String, postfix:String, skin:String, skinPostfix:String}>();
 	public static final initSkin:String = 'noteSkins/NOTE_assets';
 	static var skin:String;
-	// 旧代码用它标记"模组把 NOTE_assets 放在 images 根目录"。现在这属于 legacy 第 2 级，由
-	// NoteSkinStyle.exists 现查，字段保留只为兼容外部 @:privateAccess 引用，恒为 false。
 	static var oldMod:Bool = false;
+	var skinPixel:String; //像素箭头路径（数据保存形式类似于defaultNoteSkin）
 	static var skinPostfix:String = ''; //箭头设置给的后缀
 
-	/**
-	 * 解析并缓存当前要用的音符贴图（基础名，不含 images/ 与 pixelUI/ 前缀）。
-	 *
-	 * texture 为空 —— 走三级回退（getNoteSkinPath）。
-	 * texture 非空时优先用调用方指定的贴图。像素贴图缺失时回退到引擎默认贴图。
-	 */
 	public static function reloadPath(texture:String = '', postfix:String = '')
 	{
-		resolveSkinPath(texture, postfix, false);
-	}
-
-	static function resolveSkinPath(texture:String, postfix:String, sustain:Bool):Void
-	{
-		if (texture == null) texture = '';
-		if (postfix == null) postfix = '';
+		if (texture == null || texture.length < 1)
+			texture = defaultNoteSkin;
+		if (postfix == null || postfix.length < 1)
+			postfix = '';
 
 		var currentKey = getLoadDataKey(texture, postfix);
-		var pixelSustain = PlayState.isPixelStage && sustain;
-		if (pixelSustain) currentKey += '::sustain';
-		var cached = loadedNote.get(currentKey);
-		if (cached != null) {
-			skin = cached.skin;
-			skinPostfix = cached.skinPostfix;
+		if (loadedNote.exists(currentKey)) {
+			skin = loadedNote.get(currentKey).skin;
+			skinPostfix = loadedNote.get(currentKey).skinPostfix;
 			return;
 		}
 
-		if (PlayState.isPixelStage) texture = NoteSkinStyle.pixelBase(texture);
-		skin = (texture.length < 1) ? getNoteSkinPath(postfix) : texture + postfix;
+		var pathPixel = PlayState.isPixelStage ? 'pixelUI/' : '';
 
-		// 玩家后缀只叠在默认皮肤上（谱面自带 / 引擎旧版图集没有玩家变体）
+		skin = texture + postfix;
+		if (skin == defaultNoteSkin) //如果是默认箭头路径
+		{
+			skin = PlayState.SONG != null ? PlayState.SONG.arrowSkin : null; //兼容了铺面json设置的箭头
+			if (skin != null && skin.length > 0) {//当发现铺面json的箭头读取没问题时
+				if (Paths.fileExists('images/' + skin + '.png', IMAGE)) {
+					skinPostfix = ''; //返回为默认贴图
+					loadedNote.set(currentKey, {texture: texture, postfix: postfix, skin: skin, skinPostfix: skinPostfix});
+					return; //直接跳过后续读取,获取为铺面json的路径
+				} 
+			}
+			skin = defaultNoteSkin;
+		}
+
 		skinPostfix = getNoteSkinPostfix(skin);
 
-		var sheet = pixelSustain ? skin + 'ENDS' : skin;
-		if (!NoteSkinStyle.exists(sheet + skinPostfix)) {
-			if (PlayState.isPixelStage && (skinPostfix.length == 0 || !NoteSkinStyle.exists(sheet))) skin = initSkin;
+		if (!Paths.fileExists('images/' + pathPixel + skin + skinPostfix + '.png', IMAGE)) {
 			skinPostfix = '';
 		}
 
 		loadedNote.set(currentKey, {texture: texture, postfix: postfix, skin: skin, skinPostfix: skinPostfix});
-	}
-
-	/**
-	 * 当前生效的音符贴图路径（不含 images/ 与 pixelUI/ 前缀）。三级回退，一级一级来：
-	 *   1. 谱面指定的 arrowSkin（文件存在才算数）；
-	 *   2. 引擎自带的旧版贴图 images/NOTE_assets.png（**只在 legacy 体系**；它在 images 根目录，不在 noteSkins/ 里）；
-	 *   3. 都没有才退回默认（RGB）皮肤。
-	 * new 体系跳过第 1 级 —— 它存在的意义就是把谱面自带的旧贴图换成玩家皮肤。
-	 * 第 2 级的老模组变体会被 Paths 的 mods 优先规则自动命中（mods/&lt;模组&gt;/images/NOTE_assets.png）。
-	 */
-	public static function getNoteSkinPath(?postfix:String = ''):String
-	{
-		if (postfix == null) postfix = '';
-
-		var mode:String = NoteSkinStyle.noteMode();
-		if (mode == NoteSkinStyle.NEW) return defaultNoteSkin + postfix;
-
-		var chartSkin:String = (PlayState.SONG != null) ? PlayState.SONG.arrowSkin : null;
-		if (NoteSkinStyle.exists(chartSkin)) return PlayState.isPixelStage ? NoteSkinStyle.pixelBase(chartSkin) : chartSkin;
-
-		if (mode == NoteSkinStyle.LEGACY && NoteSkinStyle.exists(NoteSkinStyle.LEGACY_NOTE_SKIN))
-			return NoteSkinStyle.LEGACY_NOTE_SKIN;
-
-		return defaultNoteSkin + postfix;
 	}
 
 	public static function getNoteSkinPostfix(?texture:String = ''):String
@@ -657,10 +549,7 @@ class Note extends FlxSprite
 
 	public static function getLoadDataKey(texture:String, postfix:String):String
 	{
-		// 解析结果随 noteSystem 三态变化，缓存 key 必须带上模式，否则切完设置会读到旧皮肤的缓存
-		if (PlayState.isPixelStage) texture = NoteSkinStyle.pixelBase(texture);
-		var key = '${texture}::${postfix}::${NoteSkinStyle.noteMode()}';
-		return PlayState.isPixelStage ? key + '::pixel' : key;
+		return '${texture}::${postfix}';
 	}
 
 	function loadNoteAnims()
@@ -885,14 +774,17 @@ class Note extends FlxSprite
 	{
 		loadedNote = new Map<String, {texture:String, postfix:String, skin:String, skinPostfix:String}>();
 
-		// defaultNoteSkin 始终指向新版（noteSkins/）图集。三级回退里"引擎自带旧版"固定是
-		// images/NOTE_assets，靠 NoteSkinStyle.exists 现查 —— 不能再像旧代码那样把默认皮肤
-		// 改成 'NOTE_assets'：那样 new 体系（强制玩家皮肤）会把模组根目录的旧图当成玩家皮肤用。
-		defaultNoteSkin = initSkin;
-		oldMod = false;
-		reloadPath();
+		if (FileSystem.exists(Paths.mods(Mods.currentModDirectory + '/images/NOTE_assets.png')) && ClientPrefs.data.noteSkin == ClientPrefs.defaultData.noteSkin) {
+			defaultNoteSkin = 'NOTE_assets';
+			oldMod = true;
+			reloadPath(defaultNoteSkin,'');
+		} else {
+			defaultNoteSkin = initSkin;
+			oldMod = false;
+			reloadPath(defaultNoteSkin);
+		}
 
-		if (!PlayState.isPixelStage) addSkinCache(skin + skinPostfix);
+		addSkinCache(skin + skinPostfix);
 
 		if (target != null) {
 			follow = target;

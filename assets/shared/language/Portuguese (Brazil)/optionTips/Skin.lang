@@ -4,7 +4,8 @@ Skin => Aparência
 Note => Nota
 
 noteSkin => Alterar a aparência atual das notas
-noteSystem => Automático detecta se a skin precisa de RGB ou HSV antigo; Antigo força HSV para skins anteriores a 0.7; Novo força RGB para skins com máscara de canais de 0.7+
+noteRGB => RGB das notas
+noteColorSwap => Usar coloração HSV como o psych antigo para as notas
 NotesSubState => Configuração de cor das notas
 NotesSubStateLegacy => Configuração HSV das notas
 
@@ -12,5 +13,5 @@ Splash => Splash
 
 showSplash => Mostrar ao acertar incrível/maravilhoso
 splashSkin => Alterar a aparência atual do splash
-splashSystem => Sistema de coloração do splash, mesmo significado do das notas
+splashRGB => RGB do splash
 splashAlpha => Transparência do splash

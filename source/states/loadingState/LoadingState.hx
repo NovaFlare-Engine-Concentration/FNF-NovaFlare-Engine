@@ -2,7 +2,7 @@
 
 import haxe.Json;
 
-import haxe.Timer;
+import sys.thread.Mutex;
 
 import lime.utils.Assets;
 import lime.system.ThreadPool;
@@ -13,6 +13,13 @@ import openfl.utils.Assets as OpenFlAssets;
 import openfl.display.BitmapData;
 import openfl.display.Shape;
 
+import luahscript.exprs.LuaExpr;
+import luahscript.LuaParser;
+
+import crowplexus.hscript.Expr;
+import crowplexus.hscript.Tools;
+import crowplexus.hscript.Parser;
+
 import flixel.graphics.FlxGraphic;
 import flixel.graphics.frames.FlxFilterFrames;
 
@@ -21,34 +28,27 @@ import general.backend.DeepDebugTracker;
 import states.loadingState.backend.*;
 
 import states.freeplayState.FreeplayState;
+import states.loadingState.backend.ScriptExprTools;
 
 import games.backend.Song;
 import games.backend.StageData;
 import games.backend.Rating;
 import games.cutscenes.DialogueBoxPsych;
 
-private typedef PreparedBitmap =
-{
-	final path:String;
-	final bitmap:BitmapData;
-}
-
 class LoadingState extends MusicBeatState
 {
 	public static var instance:LoadingState = null;
-	public var waitPrepare(default, null):Bool = true;
+	public var waitPrepare:Bool = false;
 	var _loaded:Int = 0;
 	public var loaded(get, set):Int;
 	public var loadMax:Int = 0;
 
-	static inline var IMAGE_CACHE_BUDGET_SECONDS:Float = 0.002;
-	static inline var IMAGES_PER_UPDATE:Int = 4;
-	var readyBitmaps:Array<PreparedBitmap> = [];
-	var nextBitmap:Int = 0;
-	var switching:Bool = false;
+	var requestedBitmaps:Map<String, BitmapData> = []; //储存下加载的纹理，再最后进入playstate的时候输出总结
 
 	var loadThread:ThreadPool = null; //真正加载时的总线程池
 	var prepareEvent:ThreadEvent = null;
+
+	var prepareMutex:Mutex = new Mutex(); //准备资源锁，这是为了防止数据提前被主线程接收
 
 	static var isPlayState:Bool = false; //如果是要进入playstate
 	static var lastSongLoaded:String = null; //最后一次加载的歌曲/模组缓存上下文
@@ -78,6 +78,7 @@ class LoadingState extends MusicBeatState
 	{
 		this.target = target;
 		this.stopMusic = stopMusic;
+		loaded = 0;
 		super();
 	}
 
@@ -101,20 +102,30 @@ class LoadingState extends MusicBeatState
 		return v;
 	}
 
-	function set_curPercent(value:Float):Float
-	{
-		curPercent = value;
-		final progress = Math.floor(value * 10000);
-		if (progress == displayedProgress) return value;
-		displayedProgress = progress;
+	function set_curPercent(v:Float):Float {
+		if (curPercent == v) return v;
+		curPercent = v;
 
-		bar.scale.x = button.width / 2 + (FlxG.width - button.width) * value;
-		button.x = (FlxG.width - button.width) * value;
+		bar.scale.x = button.width / 2 + (FlxG.width - button.width) * curPercent;
+		button.x = FlxG.width * curPercent - button.width * curPercent;
 		bar.updateHitbox();
+		button.updateHitbox();
+		var precent:Float = Math.floor(curPercent * 10000) / 100;
+		if (precent % 1 == 0)
+			precentText.text = precent + '.00%';
+		else if ((precent * 10) % 1 == 0)
+			precentText.text = precent + '0%';
+		else
+			precentText.text = precent + '%'; // 修复显示问题
 
-		final fraction = StringTools.lpad(Std.string(progress % 100), '0', 2);
-		precentText.text = '${Std.int(progress / 100)}.$fraction%';
-		return value;
+		if (curPercent == 1)
+		{
+			FlxTimer.wait(0.1, () -> {
+				onLoad();
+			});
+		}
+
+		return v;
 	}
 
 	static function getNextState(target:FlxState, stopMusic = false, intrusive:Bool = true):FlxState
@@ -150,7 +161,7 @@ class LoadingState extends MusicBeatState
 		{
 			var loader = new LoadingState(target, stopMusic);
 			instance = loader;
-			DataPreload.startPrepare(Std.downcast(target, PlayState));
+			DataPreload.startPrepare();
 			loader.startThreads();
 			while (true)
 			{
@@ -162,7 +173,6 @@ class LoadingState extends MusicBeatState
 					loader.songsToPrepare = [];
 					if (loader.loadThread != null) loader.loadThread.cancel(); // kill all workers safely
 					loader.loadThread = null;
-					if (instance == loader) instance = null;
 					break;
 				}
 				else
@@ -184,7 +194,6 @@ class LoadingState extends MusicBeatState
 
 	var intendedPercent:Float = 0;
 	var curPercent(null, set):Float = 0;
-	var displayedProgress:Int = 0;
 	var precentText:FlxText;
 	var loads:FlxSprite;
 
@@ -254,14 +263,10 @@ class LoadingState extends MusicBeatState
 		FlxG.signals.postUpdate.addOnce(function()
 		{
 			prepareEvent = ThreadEvent.create(function() {
-				try
-				{
-					DataPreload.startPrepare(Std.downcast(target, PlayState));
-				}
-				catch (error:haxe.Exception)
-				{
-					trace('Could not finish preparing the song preload queue: ${error.message}');
-				}
+				prepareMutex.acquire();
+				waitPrepare = true;
+				DataPreload.startPrepare();
+				prepareMutex.release();
 			}, startThreads);
 		});
 	}
@@ -271,6 +276,7 @@ class LoadingState extends MusicBeatState
 	public var musicToPrepare:Array<String> = [];
 	public var songsToPrepare:Array<String> = [];
 
+	public var chartEvents:Array<Array<Dynamic>> = [];
 	public var chartNoteTypes:Array<String> = [];
 
 	public function prepare(images:Array<String> = null, sounds:Array<String> = null, music:Array<String> = null)
@@ -299,16 +305,8 @@ class LoadingState extends MusicBeatState
 	{
 		super.update(elapsed);
 
-		if (switching) return;
-		if (checkLoaded())
-		{
-			switching = true;
-			curPercent = 1;
-			onLoad();
-			return;
-		}
-
 		loads.angle += 1.5;
+
 		if (curPercent != intendedPercent)
 		{
 			if (Math.abs(curPercent - intendedPercent) < 0.005)
@@ -318,8 +316,10 @@ class LoadingState extends MusicBeatState
 		};
 	}
 
-	function onLoad()
+	function onLoad() //加载完毕进行跳转
 	{
+		if (!checkLoaded()) return;
+
 		if (stopMusic && FlxG.sound.music != null)
 			FlxG.sound.music.stop();
 		if (FreeplayState.vocalsPlayer1 != null)
@@ -329,7 +329,7 @@ class LoadingState extends MusicBeatState
 		soundsToPrepare = [];
 		musicToPrepare = [];
 		songsToPrepare = [];
-		readyBitmaps.resize(0);
+		requestedBitmaps.clear();
 
 		if (loadThread != null) {
 			loadThread.cancel();
@@ -347,58 +347,36 @@ class LoadingState extends MusicBeatState
 		if (!isPlayState)
 			GCManager.enable(true);
 
-		final nextState = target;
-		target = null;
-		if (instance == this) instance = null;
-
 		if (isPlayState)
 		{
 			isPlayState = false;
 			FlxTransitionableState.skipNextTransIn = true;
 			FlxTransitionableState.skipNextTransOut = true;
-			MusicBeatState.switchState(Std.isOfType(nextState, PlayState) ? nextState : new PlayState());
+			MusicBeatState.switchState(new PlayState());
 		}
 		else
-			MusicBeatState.switchState(nextState);
+		{
+			requestedBitmaps.clear();
+			MusicBeatState.switchState(target);
+		}
 	}
 
 	function checkLoaded():Bool
 	{
-		if (waitPrepare) return false;
-		cacheReadyBitmaps();
-		return loaded >= loadMax;
-	}
-
-	function cacheReadyBitmaps():Void
-	{
-		if (nextBitmap >= readyBitmaps.length) return;
-		final deadline = Timer.stamp() + IMAGE_CACHE_BUDGET_SECONDS;
-		var remaining = IMAGES_PER_UPDATE;
-		do
+		for (key => bitmap in requestedBitmaps)
 		{
-			final entry = readyBitmaps[nextBitmap];
-			readyBitmaps[nextBitmap++] = null;
-			if (Cache.currentTrackedAssets.exists(entry.path) || Paths.cacheBitmap(entry.path, entry.bitmap, false) != null)
-				trace('IMAGE: finished preloading image ${entry.path}');
-			else
-				trace('IMAGE: failed to cache image ${entry.path}');
-			addLoadCount();
-			remaining--;
+			if (bitmap != null && Paths.cacheBitmap(key, bitmap, false) != null) {
+				trace('IMAGE: finished preloading image $key');
+			} else
+				trace('IMAGE: failed to cache image $key');
 		}
-		while (remaining > 0 && nextBitmap < readyBitmaps.length && Timer.stamp() < deadline);
-
-		if (nextBitmap == readyBitmaps.length)
-		{
-			readyBitmaps.resize(0);
-			nextBitmap = 0;
-		}
+		return (loaded >= loadMax);
 	}
 
 	public function startThreads()
 	{
 		clearInvalids();
-		readyBitmaps.resize(0);
-		nextBitmap = 0;
+		requestedBitmaps.clear();
 		loadMax = imagesToPrepare.length + soundsToPrepare.length + musicToPrepare.length + songsToPrepare.length;
 		loaded = 0;
 
@@ -425,8 +403,6 @@ class LoadingState extends MusicBeatState
 			});
 
 
-		// Workers read a fixed snapshot while the main thread adds new textures to the cache.
-		final cachedImages = [for (path in Cache.currentTrackedAssets.keys()) path => true];
 		for (image in imagesToPrepare) {
 			threadWork(() ->
 			{
@@ -435,7 +411,7 @@ class LoadingState extends MusicBeatState
 
 				#if MODS_ALLOWED
 				realPath = Paths.modsImages(image);
-				if (cachedImages.exists(realPath))
+				if (Cache.currentTrackedAssets.exists(realPath))
 				{
 					return {type:'image', path: realPath, file: null, alreadyLoaded: true, error: null};
 				}
@@ -450,7 +426,7 @@ class LoadingState extends MusicBeatState
 				#end
 				{
 					realPath = Paths.getPath('images/$image.png', IMAGE);
-					if (cachedImages.exists(realPath))
+					if (Cache.currentTrackedAssets.exists(realPath))
 					{
 						return {type:'image', path: realPath, file: null, alreadyLoaded: true, error: null};
 					}
@@ -466,7 +442,6 @@ class LoadingState extends MusicBeatState
 				return {type:'image', path: realPath, file: bitmap, alreadyLoaded: false, error: null};
 			});
 		};
-		waitPrepare = false;
 	}
 
 	function threadInit():Void {
@@ -475,10 +450,8 @@ class LoadingState extends MusicBeatState
 				case 'sound', 'song', 'music':
 					trace(msg.type.toUpperCase() + ': finished preloading ' + msg.path);
 				case 'image':
-					if (!msg.alreadyLoaded)
-					{
-						readyBitmaps.push({path: msg.path, bitmap: cast msg.file});
-						return;
+					if (!msg.alreadyLoaded) {
+						requestedBitmaps.set(msg.path, msg.file);
 					}
 			}
 			addLoadCount();
