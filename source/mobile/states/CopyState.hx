@@ -18,7 +18,7 @@ class CopyState extends MusicBeatState
 {
 	public static var locatedFiles:Array<String> = [];
 	public static var maxLoopTimes:Int = 0;
-	public static var to:String = '';
+	public static var to:String = #if ios SUtil.getStorageDirectory() #else '' #end;
 	#if ios
 	static inline final IOS_COPY_ATTEMPTED_FIELD:String = 'novaFlareIOSCopyStateAttempted';
 
@@ -76,8 +76,12 @@ class CopyState extends MusicBeatState
 		if (maxLoopTimes > 0)
 		{
 			shouldCopy = true;
+			#if ios
+			trace('CopyState: copying ${maxLoopTimes} missing file(s)');
+			#else
 			SUtil.showPopUp("Seems like you have some missing files that are necessary to run the game\nPress OK to begin the copy process\nyou can close it at option\n",
 				"Notice!");
+			#end
 
 			add(new FlxSprite(0, 0).makeGraphic(FlxG.width, FlxG.height, 0xffcaff4d));
 
@@ -127,8 +131,12 @@ class CopyState extends MusicBeatState
 					if (!FileSystem.exists('logs'))
 						FileSystem.createDirectory('logs');
 					File.saveContent(reportPath, failedFiles.join('\n'));
+					#if ios
+					trace('CopyState: ${failedFiles.length} file(s) failed, report: $reportPath');
+					#else
 					SUtil.showPopUp('${failedFiles.length} file(s) could not be copied.\nDetails were saved to:\n$reportPath',
 						'Copy Failed');
+					#end
 				}
 				#if !ios
 				if (!isOption && !checkExistingFiles())
@@ -322,6 +330,24 @@ class CopyState extends MusicBeatState
 				return pathBytes;
 		}
 
+		if (path != null && path != '')
+		{
+			var bundlePath = lime.system.System.applicationDirectory + '/' + path;
+			if (FileSystem.exists(bundlePath))
+			{
+				var bundleBytes = try
+				{
+					File.getBytes(bundlePath);
+				}
+				catch (_:Dynamic)
+				{
+					null;
+				}
+				if (bundleBytes != null)
+					return bundleBytes;
+			}
+		}
+
 		// Assets.getBytes() only accepts assets declared as BINARY. Images,
 		// sounds and fonts have other manifest types even though their original
 		// packaged files still need to be copied byte-for-byte. Read through the
@@ -390,8 +416,12 @@ class CopyState extends MusicBeatState
 	{
 		locatedFiles = OpenflAssets.list();
 		// removes unwanted assets
-		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/') && !folder.contains('assets/shared/images/menuExtendHide/'));
-		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/'));
+		// Embed assets have no bundle path to copy from and would fail with
+		// "Invalid Cast" in getFileBytes; they are already inside the executable.
+		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
+			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& OpenflAssets.getPath(folder) != null);
+		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && OpenflAssets.getPath(folder) != null);
 		locatedFiles = assets.concat(mods);
 
 		var filesToRemove:Array<String> = [];
@@ -462,8 +492,9 @@ class CopyState extends MusicBeatState
 		// byte-for-byte bundle file to expose in Documents and must never enter
 		// the iOS copy queue (36 PNGs otherwise fail with "Invalid Cast").
 		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
-			&& !folder.contains('assets/shared/images/menuExtendHide/'));
-		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/'));
+			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& OpenflAssets.getPath(folder) != null);
+		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && OpenflAssets.getPath(folder) != null);
 		locatedFiles = assets.concat(mods);
 
 		var filesToRemove:Array<String> = [];

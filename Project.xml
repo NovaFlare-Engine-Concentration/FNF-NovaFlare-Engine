@@ -148,7 +148,8 @@
 
 	<!-- Assets -->
 	
-	<assets path="assets/fonts" embed="false"/>
+	<assets path="assets/fonts" embed="true" if="ios"/>
+	<assets path="assets/fonts" embed="false" unless="ios"/>
 	<assets path="assets/mobile" library="codename_mobile" if="mobile"/>
 	<!-- Small CNE Week 6 fallback. External CodeName assets remain higher
 	     priority; these files only fill incomplete legacy asset packs. -->

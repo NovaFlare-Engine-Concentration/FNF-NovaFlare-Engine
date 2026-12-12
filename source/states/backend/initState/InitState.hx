@@ -175,7 +175,7 @@ class InitState extends MusicBeatState
 		#end
 
 		#if mobile
-		var allowAutomaticCopy:Bool = #if ios !CopyState.hasAttemptedIOSCopy()
+		var allowAutomaticCopy:Bool = #if ios !CopyState.hasAttemptedIOSCopy() || !CopyState.checkExistingFiles()
 			#elseif android Sys.getEnv('NOVAFLARE_ANDROID_DIAGNOSTICS') != '1'
 			#else true #end;
 		if (allowAutomaticCopy)
@@ -193,9 +193,11 @@ class InitState extends MusicBeatState
 			}
 
 			// 检查assets/version.txt存不存在且里面保存的上一个版本号与当前的版本号一不一致，如果不一致或不存在，强制启动copy。
-			if (!FileSystem.exists(Paths.getSharedPath('version.txt')))
+			var versionPath:String = #if ios haxe.io.Path.join([CopyState.to, 'assets/shared/version.txt']) #else Paths.getSharedPath('version.txt') #end;
+			if (!FileSystem.exists(versionPath))
 			{
-				sys.io.File.saveContent(Paths.getSharedPath('version.txt'), 'now version: ' + Std.string(states.mainMenuState.MainMenuState.novaFlareEngineVersion) + '\n' + 'commit: ' + Std.string(states.mainMenuState.MainMenuState.novaFlareEngineCommit));
+				SUtil.mkDirs(haxe.io.Path.directory(versionPath));
+				sys.io.File.saveContent(versionPath, 'now version: ' + Std.string(states.mainMenuState.MainMenuState.novaFlareEngineVersion) + '\n' + 'commit: ' + Std.string(states.mainMenuState.MainMenuState.novaFlareEngineCommit));
 				#if ios
 				CopyState.markIOSCopyAttempted();
 				#end
@@ -205,11 +207,12 @@ class InitState extends MusicBeatState
 			else
 			{
 				var expectedContent = 'now version: ' + Std.string(states.mainMenuState.MainMenuState.novaFlareEngineVersion) + '\n' + 'commit: ' + Std.string(states.mainMenuState.MainMenuState.novaFlareEngineCommit);
-				var actualContent = sys.io.File.getContent(Paths.getSharedPath('version.txt'));
+				var actualContent = sys.io.File.getContent(versionPath);
 
 				if (actualContent != expectedContent)
 				{
-					sys.io.File.saveContent(Paths.getSharedPath('version.txt'), expectedContent);
+					SUtil.mkDirs(haxe.io.Path.directory(versionPath));
+					sys.io.File.saveContent(versionPath, expectedContent);
 					#if ios
 					CopyState.markIOSCopyAttempted();
 					#end

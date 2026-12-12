@@ -28,7 +28,8 @@ class VirtualPointerEditorStyle
     public function new()
     {
         final path = Paths.font(Language.getPhrase('fontName', 'chillax') + '.ttf');
-        font = Assets.exists(path, FONT) ? Assets.getFont(path) : null;
+        final loaded = Assets.exists(path, FONT) ? Assets.getFont(path) : null;
+        font = (loaded != null && loaded.src != null) ? loaded : null;
     }
 
     public static function roundRect(ink:Graphics, area:Rectangle, paint:PointerEditorPaint):Void
