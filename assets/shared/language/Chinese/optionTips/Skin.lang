@@ -3,7 +3,6 @@ Skin => 皮肤设置
 Note => 箭头皮肤设置
 
 noteSkin => 箭头类型
-noteSystem => 自动：按贴图自动判断用 RGB 还是旧版 HSV；旧版：强制 HSV，适配 0.6.x 烤色贴图；新版：强制 RGB，适配 0.7+ 通道掩码贴图
 NotesSubState => 箭头颜色设置
 NotesSubStateLegacy => 打开旧版 HSV 箭头颜色设置
 
