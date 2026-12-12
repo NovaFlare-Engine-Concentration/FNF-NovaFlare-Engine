@@ -54,6 +54,25 @@ class CopyState extends MusicBeatState
 
 	static final textFilesExtensions:Array<String> = ['txt', 'xml', 'lua', 'hx', 'json', 'frag', 'vert'];
 
+	static function getAssetPath(assetId:String):Null<String>
+	{
+		try
+		{
+			if (!OpenflAssets.exists(assetId))
+				return null;
+			return OpenflAssets.getPath(assetId);
+		}
+		catch (_:Dynamic)
+		{
+			return null;
+		}
+	}
+
+	static function hasCopyableAssetPath(assetId:String):Bool
+	{
+		return getAssetPath(assetId) != null;
+	}
+
 	public function new(isOption:Bool = false)
 	{
 		this.isOption = isOption;
@@ -230,7 +249,7 @@ class CopyState extends MusicBeatState
 				#if ios
 				try
 				{
-					var fontPath = OpenflAssets.getPath(file);
+					var fontPath = getAssetPath(file);
 					if (fontPath != null && fontPath != '' && FileSystem.exists(fontPath))
 						return ByteArray.fromFile(fontPath);
 				}
@@ -255,7 +274,7 @@ class CopyState extends MusicBeatState
 				}
 				catch (_:Dynamic) { }
 
-				var fontPath = OpenflAssets.getPath(file);
+				var fontPath = getAssetPath(file);
 				if (fontPath != null && fontPath != '' && FileSystem.exists(fontPath))
 					return ByteArray.fromFile(fontPath);
 
@@ -315,7 +334,7 @@ class CopyState extends MusicBeatState
 		// Non-embedded native assets have a real bundle path. Prefer it so image,
 		// audio and font assets never pass through AssetLibrary's embedded-class
 		// conversion path (an embedded Image cannot be cast to Bytes on hxcpp).
-		var path = OpenflAssets.getPath(file);
+		var path = getAssetPath(file);
 		if (path != null && path != '' && FileSystem.exists(path))
 		{
 			var pathBytes = try
@@ -415,13 +434,10 @@ class CopyState extends MusicBeatState
 	public static function checkExistingFiles():Bool
 	{
 		locatedFiles = OpenflAssets.list();
-		// removes unwanted assets
-		// Embed assets have no bundle path to copy from and would fail with
-		// "Invalid Cast" in getFileBytes; they are already inside the executable.
 		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
 			&& !folder.contains('assets/shared/images/menuExtendHide/')
-			&& OpenflAssets.getPath(folder) != null);
-		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && OpenflAssets.getPath(folder) != null);
+			&& hasCopyableAssetPath(folder));
+		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && hasCopyableAssetPath(folder));
 		locatedFiles = assets.concat(mods);
 
 		var filesToRemove:Array<String> = [];
@@ -429,16 +445,13 @@ class CopyState extends MusicBeatState
 		{
 			var toFile = Path.join([to, file]);
 			if (FileSystem.exists(toFile))
-			{
 				filesToRemove.push(file);
-			}
 		}
 
 		for (file in filesToRemove)
 			locatedFiles.remove(file);
 
 		maxLoopTimes = locatedFiles.length;
-
 		return (maxLoopTimes <= 0);
 	}
 
@@ -493,8 +506,8 @@ class CopyState extends MusicBeatState
 		// the iOS copy queue (36 PNGs otherwise fail with "Invalid Cast").
 		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
 			&& !folder.contains('assets/shared/images/menuExtendHide/')
-			&& OpenflAssets.getPath(folder) != null);
-		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && OpenflAssets.getPath(folder) != null);
+			&& hasCopyableAssetPath(folder));
+		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && hasCopyableAssetPath(folder));
 		locatedFiles = assets.concat(mods);
 
 		var filesToRemove:Array<String> = [];

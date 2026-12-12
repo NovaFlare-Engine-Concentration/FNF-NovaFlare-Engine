@@ -832,24 +832,27 @@ class InitState extends FlxState
   @:nullSafety(Off) // Meh, remove when flixel.system.debug.log.LogStyle is null safe
   function setupFlixelDebug():Void
   {
-    //
-    // FLIXEL DEBUG SETUP
-    //
-    #if (FEATURE_DEBUG_FUNCTIONS && !FLX_NO_DEBUG)
-    trace('Initializing Flixel debugger...');
-
-    #if !debug
-    // Make errors less annoying on release builds.
-    LogStyle.ERROR.openConsole = false;
-    LogStyle.ERROR.errorSound = null;
-    #end
-
-    // Make errors and warnings less annoying.
+    // Keep all Flixel debugger log styles silent and closed on every platform.
+    LogStyle.NORMAL.openConsole = false;
+    LogStyle.NORMAL.errorSound = null;
+    LogStyle.NOTICE.openConsole = false;
+    LogStyle.NOTICE.errorSound = null;
     LogStyle.WARNING.openConsole = false;
     LogStyle.WARNING.errorSound = null;
+    LogStyle.ERROR.openConsole = false;
+    LogStyle.ERROR.errorSound = null;
 
-    // Disable using ~ to open the console (we use that for the Editor menu)
-    FlxG.debugger.toggleKeys = [F2];
+    #if FLX_KEYBOARD
+    // Start hidden; use the grave-accent key (· on some layouts) to open it.
+    FlxG.debugger.toggleKeys = [GRAVEACCENT];
+    #end
+
+    #if FLX_DEBUG
+    FlxG.debugger.visible = false;
+    #end
+
+    #if (FEATURE_DEBUG_FUNCTIONS && !FLX_NO_DEBUG)
+    trace('Initializing Flixel debugger...');
     TrackerUtil.initTrackers();
 
     // Adds a red button to the debugger.
@@ -895,23 +898,22 @@ class InitState extends FlxState
       FlxG.sound.music.pause();
       FlxG.sound.music.time += FlxG.elapsed * 1000;
     });
+    #end
 
-    // Adds an additional Close Debugger button.
-    // This big obnoxious white button is for MOBILE, so that you can press it
-    // easily with your finger when debug bullshit pops up during testing lol!
-    #if mobile
+    #if (mobile && FLX_DEBUG)
     FlxG.debugger.addButton(LEFT, new BitmapData(200, 200), function()
     {
       FlxG.debugger.visible = false;
 
-      // Make errors and warnings less annoying.
-      // Forcing this always since I have never been happy to have the debugger to pop up
+      LogStyle.NORMAL.openConsole = false;
+      LogStyle.NORMAL.errorSound = null;
+      LogStyle.NOTICE.openConsole = false;
+      LogStyle.NOTICE.errorSound = null;
       LogStyle.ERROR.openConsole = false;
       LogStyle.ERROR.errorSound = null;
       LogStyle.WARNING.openConsole = false;
       LogStyle.WARNING.errorSound = null;
     });
-    #end // mobile big butotn crap
     #end
   }
 

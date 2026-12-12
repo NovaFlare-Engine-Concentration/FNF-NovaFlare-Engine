@@ -19,6 +19,7 @@ import funkin.audio.FunkinSound;
 import funkin.util.SwipeUtil;
 import funkin.util.MathUtil;
 import funkin.input.Controls;
+import funkin.modding.module.ModuleHandler;
 import funkin.ui.quickpanel.QuickPanelState;
 import funkin.ui.quickpanel.QuickPanelPullTab;
 import flixel.FlxSubState;
@@ -172,6 +173,7 @@ class QuickPanelGroup extends FunkinSpriteGroup
       text: 'Exit Mod',
       callback: () ->
       {
+        ModuleHandler.suspendUntilScriptedState();
         stopMusic();
         FlxG.switchState(() -> new funkin.ui.title.TitleState());
       },

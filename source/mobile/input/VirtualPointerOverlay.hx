@@ -52,6 +52,7 @@ class VirtualPointerOverlay extends Sprite
     var installVolume:Dynamic;
     var consumeVolume:Dynamic;
     #end
+    var restoreMouseVisible:Bool = true;
 
     public static function install(stage:Stage):Void
     {
@@ -209,6 +210,8 @@ class VirtualPointerOverlay extends Sprite
             #if FLX_TOUCH
             if (FlxG.touches != null) FlxG.touches.reset();
             #end
+            restoreMouseVisible = mouse.visible;
+            mouse.visible = false;
             mouse.setVirtualActive(true);
             active = true;
             keyboardVisible = false;
@@ -225,7 +228,11 @@ class VirtualPointerOverlay extends Sprite
             active = false;
             lime.system.System.setHint(VIRTUAL_POINTER_HINT, "0");
             visible = false;
-            if (mouse != null) mouse.setVirtualActive(false);
+            if (mouse != null)
+            {
+                mouse.setVirtualActive(false);
+                mouse.visible = restoreMouseVisible;
+            }
             #if FLX_TOUCH
             if (FlxG.touches != null) FlxG.touches.reset();
             #end

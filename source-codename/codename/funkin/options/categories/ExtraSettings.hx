@@ -23,5 +23,49 @@ class ExtraSettings extends TreeMenuScreen
 
 		add(new Checkbox('Skip Title Video',
 			'Skips the NovaFlare startup video when entering Codename.', 'skipTitleVideo'));
+
+		add(new NumOption('Update Limit', 'Maximum gameplay update frequency in TPS.',
+			24, 2000, 1, 'framerate', value ->
+				codenamechain.CodeNameOverlaySettings.applyUpdateLimit(Std.int(value))));
+
+		#if !ios
+		add(new NumOption('Draw Limit', 'Maximum rendering frequency in FPS.',
+			24, 2000, 1, 'drawFramerate', value ->
+				codenamechain.CodeNameOverlaySettings.applyDrawLimit(Std.int(value))));
+		#end
+
+		#if (cpp && (desktop || android))
+		add(new Checkbox('Stable Update Pacing',
+			'Reduces update cadence jitter for steadier frame timing.', 'stableUpdatePacing',
+			() -> codenamechain.CodeNameOverlaySettings.applyStableUpdatePacing(Options.stableUpdatePacing)));
+		#end
+
+		#if !ios
+		add(new Checkbox('Independent Draw',
+			'Allows drawing to run independently from the update loop.', 'lockRender',
+			() -> codenamechain.CodeNameOverlaySettings.applyIndependentDraw(Options.lockRender)));
+		#end
+
+		add(new Checkbox('Independent Render',
+			'Uses Lime/OpenGL rendering work on the render thread.', 'renderThread',
+			() -> codenamechain.CodeNameOverlaySettings.applyIndependentRender(Options.renderThread)));
+
+		#if cpp
+		add(new Checkbox('VSync',
+			'Synchronizes rendering with the display refresh cycle.', 'vsync',
+			() -> codenamechain.CodeNameOverlaySettings.applyVSync(Options.vsync)));
+		#end
+
+		#if (cpp && NOVAFLARE_GC_GENERATIONAL_PREFERENCE && !hxcpp_zgc)
+		add(new Checkbox('Generational GC',
+			'Uses NovaGC generational collection to reduce collection pauses.', 'generationalGC',
+			() -> codenamechain.CodeNameOverlaySettings.applyGenerationalGC(Options.generationalGC)));
+		#end
+
+		#if android
+		add(new Checkbox('Android Performance Hints',
+			'Sends Android performance hints for sustained gameplay workloads.', 'androidPerformanceHints',
+			() -> codenamechain.CodeNameOverlaySettings.applyAndroidPerformanceHints(Options.androidPerformanceHints)));
+		#end
 	}
 }

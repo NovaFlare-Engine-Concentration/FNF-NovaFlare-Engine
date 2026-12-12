@@ -254,7 +254,25 @@ class Main extends Sprite
 		ExtraKeysHandler.instance = new ExtraKeysHandler();
 		ClientPrefs.loadDefaultKeys();
 
+		#if FLX_DEBUG
+		flixel.system.debug.log.LogStyle.NORMAL.openConsole = false;
+		flixel.system.debug.log.LogStyle.NORMAL.errorSound = null;
+		flixel.system.debug.log.LogStyle.NOTICE.openConsole = false;
+		flixel.system.debug.log.LogStyle.NOTICE.errorSound = null;
+		flixel.system.debug.log.LogStyle.WARNING.openConsole = false;
+		flixel.system.debug.log.LogStyle.WARNING.errorSound = null;
+		flixel.system.debug.log.LogStyle.ERROR.openConsole = false;
+		flixel.system.debug.log.LogStyle.ERROR.errorSound = null;
+		#end
+
 		addChild(createGame(gameConfig.initialState));
+
+		#if FLX_DEBUG
+		FlxG.debugger.visible = false;
+		#if FLX_KEYBOARD
+		FlxG.debugger.toggleKeys = [flixel.input.keyboard.FlxKey.GRAVEACCENT];
+		#end
+		#end
 
 		fpsVar = new FPSViewer(0, 0);
 		FlxG.addChildBelowMouse(fpsVar);
@@ -262,11 +280,6 @@ class Main extends Sprite
 		
 		Lib.current.stage.align = "tl";
 		Lib.current.stage.scaleMode = StageScaleMode.NO_SCALE;
-
-		#if FLX_DEBUG
-		flixel.system.debug.log.LogStyle.ERROR.openConsole = false;
-		flixel.system.debug.log.LogStyle.WARNING.openConsole = false;
-		#end
 
 		var image:String = Paths.modFolders('images/menuExtend/Others/watermark.png');
 

@@ -43,6 +43,15 @@ class Options
 	@:dox(hide) @:doNotSave public static var hitWindow:Float = 250; // DEPRECATED
 	public static var songOffset:Float = 0;
 	public static var framerate:Int = #if mobile 60 #else 120 #end;
+	public static var drawFramerate:Int = #if mobile 60 #else 1200 #end;
+	public static var stableUpdatePacing:Bool = false;
+	public static var lockRender:Bool = true;
+	public static var renderThread:Bool = true;
+	public static var vsync:Bool = false;
+	public static var generationalGC:Bool = false;
+	#if android
+	public static var androidPerformanceHints:Bool = true;
+	#end
 	public static var gpuOnlyBitmaps:Bool = #if (mac || web || mobile) false #else true #end; // causes issues on mac, web and mobile
 	public static var language = "en"; // default to english, Flags.DEFAULT_LANGUAGE should not modify this
 	public static var streamedMusic:Bool = #if mobile true #else false #end;
@@ -285,6 +294,8 @@ class Options
 		#end
 		if (FlxG.updateFramerate < framerate) FlxG.drawFramerate = FlxG.updateFramerate = framerate;
 		else FlxG.updateFramerate = FlxG.drawFramerate = framerate;
+
+		codenamechain.CodeNameOverlaySettings.applyAllPerformanceSettings();
 	}
 
 	public static function applyQuality() {

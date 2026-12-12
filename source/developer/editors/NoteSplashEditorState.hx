@@ -77,10 +77,9 @@ class NoteSplashEditorState extends MusicBeatState
         tipText.setPosition(properUI.x - properUI.width + 15, UI.y);
         add(tipText);
 
-        final preview:{final mania:Int;} = {mania: 3};
         for (lane in 0...4)
         {
-            final strum = new StrumNote(0, 0, lane, 1, null, preview);
+            final strum = new StrumNote(0, 0, lane, 1);
             final spacing = Note.swagWidthUnscaled * strum.trackedScale;
             strum.x = (FlxG.width - strum.width) / 2 + (lane - 1.5) * spacing;
             strum.screenCenter(Y);

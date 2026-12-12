@@ -1057,7 +1057,7 @@ class Controls extends FlxActionSet
             return [Z, ENTER];
           #if FEATURE_DEBUG_MENU
           case Control.DEBUG_MENU:
-            return [GRAVEACCENT];
+            return [F2];
           #end
           #if FEATURE_CHART_EDITOR
           case Control.DEBUG_CHART:
@@ -1129,7 +1129,7 @@ class Controls extends FlxActionSet
             return [G, Z];
           #if FEATURE_DEBUG_MENU
           case Control.DEBUG_MENU:
-            return [GRAVEACCENT];
+            return [F2];
           #end
           #if FEATURE_CHART_EDITOR
           case Control.DEBUG_CHART:

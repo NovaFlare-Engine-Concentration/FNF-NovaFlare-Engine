@@ -259,6 +259,114 @@ class ExtraOptionsMenu extends Page<OptionsState.OptionsMenuPageName>
       getCurrentAutoShaderConversion()
     );
     #end
+
+    createPrefItemNumber('Update Limit', 'Maximum gameplay update frequency in TPS.',
+      function(value:Float):Void
+      {
+        ClientPrefs.data.framerate = Std.int(Math.max(24, Math.min(1000, value)));
+        FlxG.updateFramerate = ClientPrefs.data.framerate;
+        ClientPrefs.saveSettings();
+      },
+      function(value:Float):String return '${Std.int(value)} TPS',
+      ClientPrefs.data.framerate,
+      24,
+      2000,
+      1,
+      0
+    );
+
+    #if !ios
+    createPrefItemNumber('Draw Limit', 'Maximum rendering frequency in FPS.',
+      function(value:Float):Void
+      {
+        ClientPrefs.data.drawFramerate = Std.int(Math.max(24, Math.min(2000, value)));
+        general.backend.RenderResolution.applyDrawRate(FlxG.stage);
+        ClientPrefs.saveSettings();
+      },
+      function(value:Float):String return '${Std.int(value)} FPS',
+      ClientPrefs.data.drawFramerate,
+      24,
+      2000,
+      1,
+      0
+    );
+    #end
+
+    #if (cpp && (desktop || android))
+    createPrefItemCheckbox('Stable Update Pacing',
+      'Reduces update cadence jitter for steadier frame timing.',
+      function(value:Bool):Void
+      {
+        ClientPrefs.data.stableUpdatePacing = value;
+        ClientPrefs.applyStableUpdatePacingPreference();
+        ClientPrefs.saveSettings();
+      },
+      ClientPrefs.data.stableUpdatePacing
+    );
+    #end
+
+    #if !ios
+    createPrefItemCheckbox('Independent Draw',
+      'Allows drawing to run independently from the update loop.',
+      function(value:Bool):Void
+      {
+        ClientPrefs.data.lockRender = value;
+        general.backend.RenderResolution.applyDrawRate(FlxG.stage);
+        ClientPrefs.saveSettings();
+      },
+      ClientPrefs.data.lockRender
+    );
+    #end
+
+    createPrefItemCheckbox('Independent Render',
+      'Uses Lime/OpenGL rendering work on the render thread.',
+      function(value:Bool):Void
+      {
+        ClientPrefs.data.renderThread = value;
+        lime.graphics.opengl.GL.setMultiThreaded(value);
+        ClientPrefs.saveSettings();
+      },
+      ClientPrefs.data.renderThread
+    );
+
+    #if cpp
+    createPrefItemCheckbox('VSync',
+      'Synchronizes rendering with the display refresh cycle.',
+      function(value:Bool):Void
+      {
+        ClientPrefs.data.vsync = value;
+        ClientPrefs.applyVSyncPreference();
+        ClientPrefs.saveSettings();
+      },
+      ClientPrefs.data.vsync
+    );
+    #end
+
+    #if (cpp && NOVAFLARE_GC_GENERATIONAL_PREFERENCE && !hxcpp_zgc)
+    createPrefItemCheckbox('Generational GC',
+      'Uses NovaGC generational collection to reduce collection pauses.',
+      function(value:Bool):Void
+      {
+        ClientPrefs.data.generationalGC = value;
+        general.backend.gc.GCManager.configureGenerationalGC(value);
+        ClientPrefs.saveSettings();
+      },
+      ClientPrefs.data.generationalGC
+    );
+    #end
+
+    #if android
+    createPrefItemCheckbox('Android Performance Hints',
+      'Sends Android performance hints for sustained gameplay workloads.',
+      function(value:Bool):Void
+      {
+        ClientPrefs.data.androidPerformanceHints = value;
+        mobile.backend.AndroidPerformanceHints.setEnabled(value);
+        ClientPrefs.saveSettings();
+      },
+      ClientPrefs.data.androidPerformanceHints
+    );
+    #end
   }
 
   function getCurrentFpsViewMode():String

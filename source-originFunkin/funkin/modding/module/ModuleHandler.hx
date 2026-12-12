@@ -29,6 +29,17 @@ class ModuleHandler
   static var modulePriorityOrder:Array<String> = [];
   #end
 
+  static var suspendedUntilScriptedState:Bool = false;
+
+  /**
+   * Suspend global module callbacks after leaving a mod state. They resume
+   * automatically once the user enters another scripted state.
+   */
+  public static function suspendUntilScriptedState():Void
+  {
+    suspendedUntilScriptedState = true;
+  }
+
   /**
    * Parses and preloads the game's stage data and scripts when the game starts.
    *
@@ -312,6 +323,12 @@ class ModuleHandler
 
   public static function callEvent(event:ScriptEvent):Void
   {
+    if (suspendedUntilScriptedState)
+    {
+      if (!polymod.Polymod.isScriptedClass(FlxG.state)) return;
+      suspendedUntilScriptedState = false;
+    }
+
     for (moduleId in modulePriorityOrder)
     {
       var module:Null<Module> = moduleCache.get(moduleId);

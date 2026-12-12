@@ -19,9 +19,7 @@ class AppearanceOptions extends TreeMenuScreen {
 	}
 
 	private function __changeFPS(value:Float) {
-		var framerate = Math.floor(value);
-		if (FlxG.updateFramerate < framerate) FlxG.drawFramerate = FlxG.updateFramerate = framerate;
-		else FlxG.updateFramerate = FlxG.drawFramerate = framerate;
+			codenamechain.CodeNameOverlaySettings.applyUpdateLimit(Math.floor(value));
 	}
 }
 

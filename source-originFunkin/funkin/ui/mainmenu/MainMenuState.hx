@@ -538,7 +538,7 @@ class MainMenuState extends MusicBeatState
     if (!canInteract) return;
 
     #if FEATURE_DEBUG_MENU
-    // Open the debug menu, defaults to ` / ~
+    // Open the debug menu, defaults to F2.
     // This includes stuff like the Chart Editor, so it should be present on all builds.
     if (controls.DEBUG_MENU)
     {

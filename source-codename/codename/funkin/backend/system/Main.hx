@@ -128,6 +128,7 @@ class Main extends Sprite
 
 		codename.funkin.options.PlayerSettings.init();
 		Options.load();
+		codenamechain.CodeNameOverlaySettings.applyAllPerformanceSettings();
 		codenamechain.CodeNameOverlaySettings.applyMouseEffects(Options.mouseEffects);
 		#if mobile
 		lime.system.System.allowScreenTimeout = Options.screenTimeOut;
