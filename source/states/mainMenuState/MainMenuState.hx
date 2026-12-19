@@ -44,8 +44,8 @@ import cpp.Lib;
 class MainMenuState extends MusicBeatState
 {
 	public static var psychEngineVersion:String = '0.7.3';
-	public static var novaFlareEngineDataVersion:Float = 4.1;
-	public static var novaFlareEngineVersion:String = '1.2.5';
+	public static var novaFlareEngineDataVersion:Float = 4.2;
+	public static var novaFlareEngineVersion:String = '1.2.5-Christmas';
 	public static var novaFlareEngineCommit:String =
 	    #if commit_sha
             haxe.macro.Compiler.getDefine("commit_sha");
