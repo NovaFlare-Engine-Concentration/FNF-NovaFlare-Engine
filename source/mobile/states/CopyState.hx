@@ -53,6 +53,7 @@ class CopyState extends MusicBeatState
 	var shouldCopy:Bool = false;
 
 	static final textFilesExtensions:Array<String> = ['txt', 'xml', 'lua', 'hx', 'json', 'frag', 'vert'];
+	static inline final EMBEDDED_BB_ASSET:String = 'assets/shared/images/bb.png';
 
 	static function getAssetPath(assetId:String):Null<String>
 	{
@@ -71,6 +72,12 @@ class CopyState extends MusicBeatState
 	static function hasCopyableAssetPath(assetId:String):Bool
 	{
 		return getAssetPath(assetId) != null;
+	}
+
+	static function isEmbeddedAsset(assetId:String):Bool
+	{
+		// bb.png is embedded by Project.xml and has no external file to copy.
+		return assetId == EMBEDDED_BB_ASSET;
 	}
 
 	public function new(isOption:Bool = false)
@@ -436,6 +443,7 @@ class CopyState extends MusicBeatState
 		locatedFiles = OpenflAssets.list();
 		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
 			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& !isEmbeddedAsset(folder)
 			&& hasCopyableAssetPath(folder));
 		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && hasCopyableAssetPath(folder));
 		locatedFiles = assets.concat(mods);
@@ -462,7 +470,9 @@ class CopyState extends MusicBeatState
 		#if !ios
 		locatedFiles = OpenflAssets.list();
 		// removes unwanted assets
-		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/') && !folder.contains('assets/shared/images/menuExtendHide/'));
+		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
+			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& !isEmbeddedAsset(folder));
 		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/'));
 		locatedFiles = assets.concat(mods);
 
@@ -506,6 +516,7 @@ class CopyState extends MusicBeatState
 		// the iOS copy queue (36 PNGs otherwise fail with "Invalid Cast").
 		var assets = locatedFiles.filter(folder -> folder.startsWith('assets/')
 			&& !folder.contains('assets/shared/images/menuExtendHide/')
+			&& !isEmbeddedAsset(folder)
 			&& hasCopyableAssetPath(folder));
 		var mods = locatedFiles.filter(folder -> folder.startsWith('mods/') && hasCopyableAssetPath(folder));
 		locatedFiles = assets.concat(mods);
