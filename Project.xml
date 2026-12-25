@@ -154,6 +154,9 @@
 	<!-- Small CNE Week 6 fallback. External CodeName assets remain higher
 	     priority; these files only fill incomplete legacy asset packs. -->
 	<assets path="assets/menuExtendHide" rename="assets/shared/images/menuExtendHide" embed="true"/>
+	<assets path="assets/shared/images/bb.png" embed="true"/>
+	<assets path="assets/shared/sounds/e.ogg" embed="true"/>
+	<assets path="assets/shared/sounds/u.ogg" embed="true"/>
 	<assets path="assets/shared"        exclude="*.ogg" if="web"/>
 	<assets path="assets/shared"        exclude="*.mp3" unless="web"/>
 	<assets path="assets/videos"        library="videos"        if="VIDEOS_ALLOWED"/>

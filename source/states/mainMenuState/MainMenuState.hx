@@ -6,6 +6,8 @@ import sys.thread.Thread;
 import sys.thread.Mutex;
 
 import openfl.Lib;
+import openfl.display.BitmapData;
+import openfl.display.Shape;
 
 import funkin.vis.dsp.MusicBPMDetector;
 
@@ -14,6 +16,10 @@ import flixel.effects.FlxFlicker;
 import flixel.addons.display.FlxBackdrop;
 import flixel.input.keyboard.FlxKey;
 import flixel.ui.FlxButton;
+import flixel.math.FlxRandom;
+import flixel.math.FlxMath;
+import flixel.group.FlxGroup.FlxTypedGroup;
+import flixel.system.FlxSound;
 
 import general.objects.AchievementPopup;
 
@@ -37,10 +43,10 @@ import cpp.Lib;
 @:access(openfl.media.Sound.__buffer)
 class MainMenuState extends MusicBeatState
 {
-	public static var psychEngineVersion:String = '0.7.3'; // This is also used for Discord RPC
+	public static var psychEngineVersion:String = '0.7.3';
 	public static var novaFlareEngineDataVersion:Float = 4.1;
 	public static var novaFlareEngineVersion:String = '1.2.5';
-	public static var novaFlareEngineCommit:String = 
+	public static var novaFlareEngineCommit:String =
 	    #if commit_sha
             haxe.macro.Compiler.getDefine("commit_sha");
         #else
@@ -70,15 +76,12 @@ class MainMenuState extends MusicBeatState
 		#if MODS_ALLOWED 'mods', #end
 		#if ACHIEVEMENTS_ALLOWED 'awards', #end
 		'credits',
-		// #if !switch 'donate', #end
 		'options'
 	];
 
 	var magenta:FlxSprite;
 	var logoBl:FlxSprite;
 
-	// var musicDisplay:SpectogramSprite;
-	// var camFollow:FlxObject;
 	var SoundTime:Float = 0;
 	var BeatTime:Float = 0;
 
@@ -101,6 +104,14 @@ class MainMenuState extends MusicBeatState
 	var StatusIcon:FlxSprite;
 	var ActionStatus:Dynamic;
 
+	var snowGroup:FlxTypedGroup<FlxSprite>;
+	var snowDad:BitmapData;
+	var move:FlxRandom = new FlxRandom();
+
+	var bb:FlxSprite;
+	var bbPressed:Bool = false;
+	var bbSound:FlxSound;
+
 	override function create()
 	{
 		Paths.clearStoredMemory();
@@ -115,7 +126,6 @@ class MainMenuState extends MusicBeatState
 		Mods.loadTopMod();
 
 		#if DISCORD_ALLOWED
-		// Updating Discord Rich Presence
 		DiscordClient.changePresence("In the Menus", null);
 		#end
 
@@ -131,8 +141,6 @@ class MainMenuState extends MusicBeatState
 		FlxG.cameras.add(camOther, false);
 
 		persistentUpdate = persistentDraw = true;
-
-		//Language.resetData();
 
 		var yScroll:Float = Math.max(0.25 - (0.05 * (optionShit.length - 4)), 0.1);
 		var bg:FlxSprite = new FlxSprite(-80).loadGraphic(Paths.image('menuBG', null, false));
@@ -157,7 +165,6 @@ class MainMenuState extends MusicBeatState
 		logoBl.animation.play('bump');
 		logoBl.offset.x = 0;
 		logoBl.offset.y = 0;
-		//trace(logoBl.frameWidth);
 		logoBl.scale.x = (640 / logoBl.frameWidth);
 		logoBl.scale.y = logoBl.scale.x;
 		logoBl.updateHitbox();
@@ -166,6 +173,21 @@ class MainMenuState extends MusicBeatState
 		logoBl.x = 1280 + 320 - logoBl.width / 2;
 		logoBl.y = 360 - logoBl.height / 2;
 		logoTween = FlxTween.tween(logoBl, {x: 1280 - 320 - logoBl.width / 2}, 0.6, {ease: FlxEase.backInOut});
+
+		if (timeSure())
+		{
+			bb = new FlxSprite();
+			bb.loadGraphic(Paths.image('bb'));
+			bb.scale.x = bb.scale.y = 0.15;
+			bb.updateHitbox();
+			bb.origin.set(bb.width / 2, bb.height);
+			add(bb);
+
+			bb.x = FlxG.width - Std.int(bb.width);
+			bb.y = FlxG.height - Std.int(bb.height);
+
+			initSnow();
+		}
 
 		menuItems = new FlxTypedGroup<FlxSprite>();
 		add(menuItems);
@@ -192,7 +214,6 @@ class MainMenuState extends MusicBeatState
 			if (optionShit.length < 6)
 				scr = 0;
 			menuItem.antialiasing = ClientPrefs.data.antialiasing;
-			// menuItem.setGraphicSize(Std.int(menuItem.width * 0.58));
 			menuItem.updateHitbox();
 
 			if (menuItem.ID == curSelected)
@@ -209,7 +230,6 @@ class MainMenuState extends MusicBeatState
 			if (optionShit.length % 2 == 0)
 			{
 				option.y = 360 + (i - optionShit.length / 2) * 110;
-				// option.y += 20;
 			}
 			else
 			{
@@ -219,92 +239,6 @@ class MainMenuState extends MusicBeatState
 				ease: FlxEase.backInOut
 			});
 		}
-
-			/*
-			var test = new RoundRect(200, 300, 300, 100, 20, LEFT_UP);
-			test.alpha = 0.3;
-			add(test);
-			new FlxTimer().start(0.6, function(tmr:FlxTimer){
-			test.changeWidth(100, 0.6);
-			});		
-			new FlxTimer().start(1.2, function(tmr:FlxTimer){
-			test.changeWidth(500, 0.6);
-			test.changeHeight(500, 0.6);
-			});
-			*/
-		/*
-		var thread = Thread.create(() ->
-		{
-			updateGitAction(function(result)
-			{
-				ActionStatus = result;
-			});
-			trace(NovaFlareGithubAction);
-			try
-			{
-				createTime = StringTools.replace(createTime, "T", " ");
-				createTime = StringTools.replace(createTime, "Z", " ");
-				createTime = StringTools.replace(createTime, "U C", "UTC"); // fix
-				var updateShit:FlxText = new FlxText(0, 10, 0, NovaFlareGithubAction + '\n' + createTime, 12);
-
-				updateShit.setFormat(Paths.font('Lang-ZH.ttf'), 16, FlxColor.WHITE, RIGHT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
-				updateShit.x = FlxG.width - updateShit.width - 10;
-				updateShit.antialiasing = ClientPrefs.data.antialiasing;
-				add(updateShit);
-				updateShit.cameras = [camHUD];
-
-				StatusIcon = new FlxSprite(0, 0);
-				StatusIcon.frames = Paths.getSparrowAtlas('menuExtend/MainMenu/gitAction', null, false);
-				StatusIcon.updateHitbox();
-
-				StatusIcon.animation.addByPrefix('in_progress', "in_progress", 24);
-				StatusIcon.animation.addByPrefix('queued', "queued", 24);
-				StatusIcon.animation.addByPrefix('cancelled', "cancelled", 24);
-				StatusIcon.animation.addByPrefix('failure', "failure", 24);
-				StatusIcon.animation.addByPrefix('success', "success", 24);
-
-				StatusIcon.cameras = [camHUD];
-				add(StatusIcon);
-				trace(ActionStatus.status);
-				trace(ActionStatus.conclusion);
-				if (ActionStatus.status == 'in_progress')
-				{
-					StatusIcon.animation.play('in_progress');
-				}
-				else if (ActionStatus.status == 'queued')
-				{
-					StatusIcon.animation.play('queued');
-				}
-				else if (ActionStatus.status == 'cancelled')
-				{
-					StatusIcon.animation.play('cancelled');
-				}
-				else if (ActionStatus.status == 'failure')
-				{
-					StatusIcon.animation.play('failure');
-				}
-				else if (ActionStatus.status == 'completed')
-				{
-					// complete只是标记这个工作流有没有完成
-					if (ActionStatus.conclusion == 'success')
-					{
-						StatusIcon.animation.play('success');
-					}
-					else if (ActionStatus.conclusion == 'cancelled')
-					{
-						StatusIcon.animation.play('cancelled');
-					}
-					else if (ActionStatus.conclusion == 'failure')
-					{
-						StatusIcon.animation.play('failure');
-					}
-				}
-
-				StatusIcon.scale.x = StatusIcon.scale.y = 0.5;
-				StatusIcon.x = FlxG.width - StatusIcon.width * StatusIcon.scale.x / 2 * 3 - 10;
-				StatusIcon.y = updateShit.height + 10 - StatusIcon.height * StatusIcon.scale.y / 2;
-			}
-		}); */
 
 		var versionShit:FlxText = new FlxText(12, FlxG.height - 44, 400, Language.get('novaFlareEngine', 'mainmenu') + " v " + novaFlareEngineVersion, 12);
 		versionShit.scrollFactor.set();
@@ -322,7 +256,6 @@ class MainMenuState extends MusicBeatState
 		checkChoose();
 
 		#if ACHIEVEMENTS_ALLOWED
-		// Unlocks "Freaky on a Friday Night" achievement if it's a Friday and between 18:00 PM and 23:59 PM
 		var leDate = Date.now();
 		if (leDate.getDay() == 5 && leDate.getHours() >= 18)
 			Achievements.unlock('friday_night_play');
@@ -337,17 +270,8 @@ class MainMenuState extends MusicBeatState
 		addVirtualPad(MainMenuStateC, A_B_E);
 		virtualPad.cameras = [camHUD];
 
-		/*
-		var soundBuffer = FlxG.sound.music;
-
-		var detector = new MusicBPMDetector();
-		var result = detector.detect(soundBuffer._sound.__buffer);
-
-		trace("BPM Result: " + result.bpm);
-		*/
-		
 		super.create();
-			GABridge.sendDesign("menu:main");
+		GABridge.sendDesign("menu:main");
 	}
 
 	var canClick:Bool = true;
@@ -375,6 +299,47 @@ class MainMenuState extends MusicBeatState
 
 		if (FlxG.mouse.justPressed)
 			usingMouse = true;
+
+		if (bb != null)
+		{
+			var hovering = FlxG.mouse.overlaps(bb);
+			var shouldPress = FlxG.mouse.pressed && hovering;
+
+			setBBPressed(shouldPress);
+
+			var targetSX = bbPressed ? 0.15 * 1.1 : 0.15;
+			var targetSY = bbPressed ? 0.15 * 0.85 : 0.15;
+
+			var speed = bbPressed ? 30.0 : 15.0;
+			var lerpAmount = FlxMath.bound(elapsed * speed, 0, 1);
+
+			bb.scale.x = FlxMath.lerp(bb.scale.x, targetSX, lerpAmount);
+			bb.scale.y = FlxMath.lerp(bb.scale.y, targetSY, lerpAmount);
+
+			bb.updateHitbox();
+
+			bb.x = FlxG.width - Std.int(bb.width) - 10;
+			bb.y = FlxG.height - Std.int(bb.height);
+		}
+
+		if (snowGroup != null)
+		{
+			for (snow in snowGroup.members)
+			{
+				snow.y += (30 + snow.scale.y * 25) * elapsed;
+				snow.x += Math.sin(snow.y * 0.02 + snow.x * 0.01) * 20 * elapsed;
+
+				if (snow.y > FlxG.height + snow.height)
+				{
+					snow.y = -snow.height;
+					snow.x = move.float(0, FlxG.width);
+				}
+				if (snow.x < -snow.width)
+					snow.x = FlxG.width;
+				if (snow.x > FlxG.width)
+					snow.x = -snow.width;
+			}
+		}
 
 		if (!endCheck)
 		{
@@ -472,6 +437,12 @@ class MainMenuState extends MusicBeatState
 		super.update(elapsed);
 	}
 
+	override function destroy()
+	{
+		stopBBSound();
+		super.destroy();
+	}
+
 	function selectSomething()
 	{
 		endCheck = true;
@@ -500,10 +471,6 @@ class MainMenuState extends MusicBeatState
 		{
 			if (curSelected == spr.ID)
 			{
-				// spr.animation.play('selected');
-				var scr:Float = (optionShit.length - 4) * 0.135;
-				if (optionShit.length < 6)
-					scr = 0;
 				FlxTween.tween(spr, {y: 360 - spr.height / 2}, 0.6, {
 					ease: FlxEase.backInOut
 				});
@@ -520,7 +487,7 @@ class MainMenuState extends MusicBeatState
 
 		FlxTween.tween(camGame, {zoom: 2}, 1.2, {ease: FlxEase.cubeInOut});
 		FlxTween.tween(camHUD, {zoom: 2}, 1.2, {ease: FlxEase.cubeInOut});
-		FlxTween.tween(camGame, {angle: 0}, 0.8, { // not use for now
+		FlxTween.tween(camGame, {angle: 0}, 0.8, {
 			ease: FlxEase.cubeInOut,
 			onComplete: function(twn:FlxTween)
 			{
@@ -529,30 +496,29 @@ class MainMenuState extends MusicBeatState
 				switch (daChoice)
 				{
 					case 'story_mode':
-							GABridge.sendDesign("menu:story_mode");
+						GABridge.sendDesign("menu:story_mode");
 						MusicBeatState.switchState(new StoryMenuState());
 					case 'freeplay':
-							GABridge.sendDesign("menu:freeplay");
-							MusicBeatState.switchState(new FreeplayState());
+						GABridge.sendDesign("menu:freeplay");
+						MusicBeatState.switchState(new FreeplayState());
 					#if MODS_ALLOWED
 					case 'mods':
-							GABridge.sendDesign("menu:mods");
+						GABridge.sendDesign("menu:mods");
 						MusicBeatState.switchState(new ModsMenuState());
 					#end
 					case 'awards':
-							GABridge.sendDesign("menu:awards");
+						GABridge.sendDesign("menu:awards");
 						MusicBeatState.switchState(new AchievementsMenuState());
 					case 'credits':
-							GABridge.sendDesign("menu:credits");
+						GABridge.sendDesign("menu:credits");
 						MusicBeatState.switchState(new CreditsState());
 					case 'options':
-							GABridge.sendDesign("menu:options");
+						GABridge.sendDesign("menu:options");
 						if (ClientPrefs.data.optionMusic != 'None')
 						{
 							FlxG.sound.playMusic(Paths.music('Options Screen/' + ClientPrefs.data.optionMusic), 0);
 						}
 						MusicBeatState.switchState(new OptionsState());
-						// OptionsState.onPlayState = false;
 						if (PlayState.SONG != null)
 						{
 							PlayState.SONG.arrowSkin = null;
@@ -561,6 +527,68 @@ class MainMenuState extends MusicBeatState
 				}
 			}
 		});
+	}
+
+	function initSnow()
+	{
+		snowDad = new BitmapData(16, 16, true, 0x00000000);
+		var shape = new Shape();
+		var r = 8;
+		shape.graphics.beginFill(0xFFFFFF, 1);
+		shape.graphics.drawCircle(r, r, r - 1);
+		shape.graphics.endFill();
+		snowDad.draw(shape, null, null, null, null, true);
+
+		snowGroup = new FlxTypedGroup<FlxSprite>();
+		add(snowGroup);
+
+		var count = 30;
+		for (i in 0...count)
+		{
+			var snow = new FlxSprite();
+			snow.loadGraphic(snowDad);
+			snow.alpha = move.float(0.8, 1);
+			var sc = move.float(0.3, 1.0);
+			snow.scale.set(sc, sc);
+			snow.updateHitbox();
+
+			snow.x = move.float(0, FlxG.width);
+			snow.y = move.float(-FlxG.height, FlxG.height);
+			snowGroup.add(snow);
+		}
+	}
+
+	function stopBBSound()
+	{
+		if (bbSound != null)
+		{
+			bbSound.stop();
+			bbSound = null;
+		}
+	}
+
+	function playBBSound(name:String)
+	{
+		stopBBSound();
+		bbSound = FlxG.sound.play(Paths.sound(name), 0.5);
+	}
+
+	function setBBPressed(value:Bool)
+	{
+		if (bbPressed == value) return;
+
+		bbPressed = value;
+
+		if (bbPressed)
+			playBBSound('e');
+		else
+			playBBSound('u');
+	}
+
+	public function timeSure():Bool
+	{
+		var today = Date.now();
+		return today.getMonth() == 11 && today.getDate() == 25;
 	}
 
 	function updatePointerSelection():Void
