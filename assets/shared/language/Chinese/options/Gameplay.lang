@@ -5,7 +5,7 @@ middleScroll => 箭头居中
 flipChart => 铺面翻转
 ghostTapping => 空按不算失误
 guitarHeroSustains => 长键断开后不可续
-noReset => R键直接死亡
+noReset => 禁用游戏内重置
 showKeybinds => 显示键位
 
 
