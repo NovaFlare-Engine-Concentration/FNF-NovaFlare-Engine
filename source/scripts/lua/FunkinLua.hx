@@ -75,11 +75,23 @@ class FunkinLua
 		if (game != null)
 			game.luaArray.push(this);
 
-		var myFolder:Array<String> = this.scriptName.split('/');
+		var scriptPath:String = this.scriptName.replace('\\', '/');
+		var myFolder:Array<String> = scriptPath.split('/');
 		#if MODS_ALLOWED
-		if (myFolder[0] + '/' == Paths.mods()
-			&& (Mods.currentModDirectory == myFolder[1] || Mods.getGlobalMods().contains(myFolder[1]))) // is inside mods folder
-			this.modFolder = myFolder[1];
+		var scriptMod:String = null;
+		var modsRoot:String = Paths.mods().replace('\\', '/');
+		if (scriptPath.startsWith(modsRoot) && scriptPath.length > modsRoot.length)
+			scriptMod = scriptPath.substr(modsRoot.length).split('/')[0];
+		else
+		{
+			// 移动端 scriptName 是绝对路径（/storage/emulated/0/.../mods/<mod>/...），与 Paths.mods() 前缀对不上时按路径段兜底查找
+			var modsIndex:Int = myFolder.lastIndexOf('mods');
+			if (modsIndex > -1 && modsIndex + 1 < myFolder.length)
+				scriptMod = myFolder[modsIndex + 1];
+		}
+		if (scriptMod != null && scriptMod.length > 0
+			&& (Mods.currentModDirectory == scriptMod || Mods.getGlobalMods().contains(scriptMod))) // is inside mods folder
+			this.modFolder = scriptMod;
 		#end
 		// Lua shit
 		set('Function_StopLua', LuaUtils.Function_StopLua);
