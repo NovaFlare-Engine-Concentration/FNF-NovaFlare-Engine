@@ -1,9 +1,9 @@
 {
 	"songs": [
-		["Darnell", "darnell", [65, 60, 174]],
-		["Lit Up", "darnell", [65, 60, 174]],
-		["2Hot", "darnell", [65, 60, 174]],
-		["Blazin", "darnell", [65, 60, 174]]
+		["Darnell", "darnell", [65, 60, 174], "Funkin Sound Team", ["Funkin Team", "Funkin Team", "Funkin Team"]],
+		["Lit Up", "darnell", [65, 60, 174], "Funkin Sound Team", ["Funkin Team", "Funkin Team", "Funkin Team"]],
+		["2Hot", "darnell", [65, 60, 174], "Funkin Sound Team", ["Funkin Team", "Funkin Team", "Funkin Team"]],
+		["Blazin", "darnell", [65, 60, 174], "Funkin Sound Team", ["Funkin Team", "Funkin Team", "Funkin Team"]]
 	],
 
 	"weekCharacters": [
