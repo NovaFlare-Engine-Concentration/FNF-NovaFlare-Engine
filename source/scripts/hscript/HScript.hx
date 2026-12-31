@@ -367,6 +367,10 @@ class HScript implements ISharedScript {
 
 		set('ScriptedState', scripts.scriptClasses.ScriptedState);
 		set('ScriptedSubstate', scripts.scriptClasses.ScriptedSubstate);
+		
+		// nf 版本
+		set('nfVersion', states.mainMenuState.MainMenuState.novaFlareEngineVersion.trim());
+		set('nfDataVersion', Std.string(states.mainMenuState.MainMenuState.novaFlareEngineDataVersion));
 
 		// custom state
 		set("HScriptState", scripts.stages.HScriptState);
