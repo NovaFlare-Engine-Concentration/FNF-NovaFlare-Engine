@@ -1,6 +1,6 @@
 Maintenance => 维护设置
 
-developerMode => 开发者模式，会启用一些报错显示和trace
+developerMode => 开发者模式，会启用一个可以显示输出的控制台
 deepDebug => 记录每首歌曲使用的脚本、图片、音频等资源，并在歌曲结束后输出到运行目录下的debug文件夹
 moreLuaErrors => 显示更多 Lua 运行时错误
 hideLuaDebugText => 隐藏画面上的 Lua 调试文字
