@@ -383,6 +383,9 @@ class HScriptBase
 		interp.variables.set('ClientPrefs', ClientPrefs);
 		interp.variables.set('Character', Character);
 		interp.variables.set('Alphabet', Alphabet);
+		// nf 版本
+		interp.variables.set('nfVersion', states.mainMenuState.MainMenuState.novaFlareEngineVersion.trim());
+		interp.variables.set('nfDataVersion', Std.string(states.mainMenuState.MainMenuState.novaFlareEngineDataVersion));
 		interp.variables.set('CustomSubstate', scripts.lua.CustomSubstate);
 		#if (!flash && sys)
 		interp.variables.set('FlxRuntimeShader', flixel.addons.display.FlxRuntimeShader);

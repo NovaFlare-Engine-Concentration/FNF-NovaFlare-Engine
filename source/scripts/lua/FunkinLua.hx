@@ -125,6 +125,9 @@ class FunkinLua
 		set('ratingName', '');
 		set('ratingFC', '');
 		set('version', MainMenuState.psychEngineVersion.trim());
+		// nf 版本
+		set('nfVersion', MainMenuState.novaFlareEngineVersion.trim());
+		set('nfDataVersion', Std.string(MainMenuState.novaFlareEngineDataVersion));
 
 		set('inGameOver', false);
 		set('mustHitSection', false);
