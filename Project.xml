@@ -205,13 +205,16 @@
 	<haxelib name="flixel-addons" />
     <haxelib name="crypto" />
     <haxelib name="trandom" unless="android" />
-	<haxelib name="hxWebSockets" />
 	<haxelib name="spinehaxe" />
 
 	<haxelib name="foxlite" />
 	<haxeflag name="--macro" value="addMetadata('@:build(general.shaders.FoxliteCompatMacro.buildRenderer())', 'foxlite.renderer.FoxRenderer')"/>
 
 	<haxedef name="THREE_D_SUPPORT" />
+
+	<!-- Online -->
+	<haxelib name="nakama" />
+	<haxelib name="hxWebSockets" />
 
 	<!--Psych stuff needed-->
 	<haxelib name="linc_luajit" if="LUA_ALLOWED"/>
