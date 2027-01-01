@@ -563,9 +563,30 @@ class ClientPrefs
 		#end
 	}
 
+	/**
+	 * Flixel 的 SharedObject 在进程内按「路径+名称」缓存（FlxSharedObject.all 是文件私有类，引擎代码取不到），
+	 * 软重启（FlxG.resetGame() / 切回 InitState）不会新开进程，缓存里留着的仍是上一次 saveSettings() 写进去的
+	 * 活引用（controlsSave.data.keyboard == keyBinds）。如果不处理就回读，下面「arr.resize(0) 再回填」的循环
+	 * 会把源数组和目标数组当成同一个，所有键位被清成空数组，随后 switchState() 的兜底逻辑再把它们恢复成默认。
+	 * 这里在回读前把缓存和活 Map 断开（换成独立拷贝），让它的数据形态和真重启后「缓存为空、从磁盘重新反序列化」
+	 * 的结果一致，后面的读取逻辑就能照常工作。
+	 */
+	static function detachCachedControlsSave():Void
+	{
+		final cachedSave:FlxSave = new FlxSave();
+		if (!cachedSave.bind('controls_v4', CoolUtil.getSavePath()))
+			return;
+		if (cachedSave.data.keyboard == keyBinds)
+			cachedSave.data.keyboard = [for (key => keys in keyBinds) key => keys.copy()];
+		if (cachedSave.data.gamepad == gamepadBinds)
+			cachedSave.data.gamepad = [for (key => buttons in gamepadBinds) key => buttons.copy()];
+	}
+
 	public static function loadPrefs()
 	{
 		#if ACHIEVEMENTS_ALLOWED Achievements.load(); #end
+
+		detachCachedControlsSave();
 
 		if (FlxG.save.data.prefsVersion != data.prefsVersion)
 		{
