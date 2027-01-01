@@ -92,6 +92,13 @@
       "url": "https://github.com/NovaFlare-Engine-haxelib/trandom-1.0.0"
     },
     {
+      "name": "nakama",
+      "type": "git",
+      "dir": null,
+      "ref": "main",
+      "url": "https://github.com/heaps-lib-save/Nexoria-Nakama-Haxe.git"
+    },
+    {
       "name": "hxWebSockets",
       "type": "git",
       "dir": null,
